@@ -310,4 +310,131 @@ class ConsecutiveShiftAndPermissionTest {
             DatabaseRestore.apply(prev)
         }
     }
+
+    @Test
+    fun emptyDayDoesNotResetStreakWhenConsecutiveResetOnEmptyDayIsFalse() {
+        val noEmptyResetProfile = profile.copy(
+            maxConsecutiveWorkDays = 4,
+            consecutiveResetOnEmptyDay = false,
+        )
+        val defs = listOf(
+            workDef(),
+            nonWorkDef("riposo", ShiftCategory.RIPOSO),
+        )
+        // Days 0,1,2, then empty day 3, then days 4,5 -> streak reaches 5 on day 5 (> 4)
+        val withEmptyGaps = listOf(0L, 1L, 2L, 4L, 5L).map { assign(it) }
+        val warnings = consecutiveShiftWarnings(withEmptyGaps, defs, listOf(noEmptyResetProfile))
+        assertEquals(1, warnings.size)
+        assertEquals(ConsecutiveShiftWarning(baseDate.plusDays(5), 5, 4, profile.id), warnings.single())
+
+        // An explicit non-LAVORO shift in automatic mode still resets the streak
+        val withRiposoReset = (0L..2L).map { assign(it) } +
+            assign(3L, "riposo") +
+            (4L..6L).map { assign(it) }
+        assertTrue(consecutiveShiftWarnings(withRiposoReset, defs, listOf(noEmptyResetProfile)).isEmpty())
+    }
+
+    @Test
+    fun customResetShiftsOnlyResetOnSelectedShiftIdsAndIgnoreUnselectedNonWork() {
+        val customProfile = profile.copy(
+            maxConsecutiveWorkDays = 3,
+            consecutiveResetOnEmptyDay = true,
+            consecutiveUseCustomResetShifts = true,
+            consecutiveResetShiftIds = setOf("smonto", "corso_reset"),
+        )
+        val defs = listOf(
+            workDef("mattina"),
+            workDef("corso_reset"),
+            nonWorkDef("smonto", ShiftCategory.RIPOSO),
+            nonWorkDef("ferie", ShiftCategory.ASSENZA),
+        )
+
+        // Day 0,1 = mattina (streak 2)
+        // Day 2 = ferie (non-LAVORO, NOT in reset ids -> streak remains 2, does not increment or reset)
+        // Day 3,4 = mattina (streak 3, then 4 -> warning on day 4)
+        val unselectedAbsence = listOf(
+            assign(0L, "mattina"),
+            assign(1L, "mattina"),
+            assign(2L, "ferie"),
+            assign(3L, "mattina"),
+            assign(4L, "mattina"),
+        )
+        val warnings = consecutiveShiftWarnings(unselectedAbsence, defs, listOf(customProfile))
+        assertEquals(1, warnings.size)
+        assertEquals(ConsecutiveShiftWarning(baseDate.plusDays(4), 4, 3, profile.id), warnings.single())
+
+        // Selected RIPOSO shift resets streak -> 2 + smonto + 3 = max 3, no warning
+        val selectedRiposo = (0L..1L).map { assign(it, "mattina") } +
+            assign(2L, "smonto") +
+            (3L..5L).map { assign(it, "mattina") }
+        assertTrue(consecutiveShiftWarnings(selectedRiposo, defs, listOf(customProfile)).isEmpty())
+
+        // Selected LAVORO shift resets streak instead of incrementing -> 3 + corso_reset + 3 = no warning
+        val selectedWorkReset = (0L..2L).map { assign(it, "mattina") } +
+            assign(3L, "corso_reset") +
+            (4L..6L).map { assign(it, "mattina") }
+        assertTrue(consecutiveShiftWarnings(selectedWorkReset, defs, listOf(customProfile)).isEmpty())
+    }
+
+    @Test
+    fun backupRoundTripAndLegacyDefaultsPreserveConsecutiveResetConfig() {
+        val prev = DatabaseSnapshot.capture()
+        try {
+            seedLegacyDemoRepository()
+            val baseline = DatabaseSnapshot.capture()
+            val resetProfile = WorkProfile(
+                id = "job-reset",
+                name = "Turni Custom",
+                maxConsecutiveWorkDays = 5,
+                consecutiveResetOnEmptyDay = false,
+                consecutiveUseCustomResetShifts = true,
+                consecutiveResetShiftIds = setOf("z-riposo", "a-ferie"),
+            )
+            val def = baseline.definitions.first().copy(workProfileId = resetProfile.id)
+            val models = baseline.definitions.map { if (it.id == def.id) def else it.copy(workProfileId = resetProfile.id) }
+            val expected = baseline.copy(
+                definitions = models,
+                rotations = emptyList(),
+                profiles = listOf(resetProfile),
+                activeWorkProfileId = resetProfile.id,
+                activeRotationId = "",
+                defaultRotationId = "",
+                shifts = mapOf(baseDate to listOf(AssignedShift("s1", baseDate, def.id))),
+                extras = emptyMap(),
+                extrasByProfile = emptyMap(),
+                onCallByProfile = emptyMap(),
+                alarmsByProfile = emptyMap(),
+                activeRotationIdByProfile = emptyMap(),
+                defaultRotationIdByProfile = emptyMap(),
+            )
+
+            val json = GoogleDriveBackupHelper.exportDatabaseToJson(expected)
+            val profileJson = JSONObject(json).getJSONArray("workProfiles").getJSONObject(0)
+            assertFalse(profileJson.getBoolean("consecutiveResetOnEmptyDay"))
+            assertTrue(profileJson.getBoolean("consecutiveUseCustomResetShifts"))
+            val serializedIds = profileJson.getJSONArray("consecutiveResetShiftIds")
+            assertEquals(listOf("a-ferie", "z-riposo"), listOf(serializedIds.getString(0), serializedIds.getString(1)))
+
+            val parsed = DatabaseRestore.parse(json, baseline)
+            assertEquals(expected, parsed)
+            val parsedProfile = parsed.profiles.single()
+            assertFalse(parsedProfile.consecutiveResetOnEmptyDay)
+            assertTrue(parsedProfile.consecutiveUseCustomResetShifts)
+            assertEquals(setOf("a-ferie", "z-riposo"), parsedProfile.consecutiveResetShiftIds)
+
+            // Legacy backup missing the 3 consecutive reset fields defaults cleanly
+            val legacyRoot = JSONObject(json)
+            legacyRoot.getJSONArray("workProfiles").getJSONObject(0).apply {
+                remove("consecutiveResetOnEmptyDay")
+                remove("consecutiveUseCustomResetShifts")
+                remove("consecutiveResetShiftIds")
+            }
+            val legacyProfile = DatabaseRestore.parse(legacyRoot.toString(), baseline).profiles.single()
+            assertTrue(legacyProfile.consecutiveResetOnEmptyDay)
+            assertFalse(legacyProfile.consecutiveUseCustomResetShifts)
+            assertTrue(legacyProfile.consecutiveResetShiftIds.isEmpty())
+        } finally {
+            DatabaseRestore.apply(prev)
+        }
+    }
 }

@@ -1,51 +1,211 @@
 package com.turni.calendario.ui.screens
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.vector.PathParser
-import kotlin.math.*
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
 
-// Exact 160x160 silhouettes from the approved Sites module2/view.js.
-internal val reportShapeKeys = listOf("flower", "circle", "squircle", "cloud", "cushion", "softDiamond", "clover", "scallop", "hexagon", "octagon", "arch", "pebble")
-private val reportShapeData = mapOf(
-    "flower" to "M80 15C99-1 122 6 127 30C151 32 162 56 146 80C162 102 151 127 127 130C123 153 99 162 80 145C59 162 35 151 31 129C7 126-2 102 14 80C-2 59 8 34 32 31C35 7 58-2 80 15Z",
-    "squircle" to "M80 3C112 3 133 5 146 18C157 31 157 53 157 80C157 110 155 132 143 145C130 157 107 157 80 157C49 157 28 155 16 143C3 130 3 109 3 80C3 49 5 28 18 16C31 3 53 3 80 3Z",
-    "cloud" to "M30 35C31 14 56 4 76 15C94-2 123 6 128 30C150 31 163 54 152 74C166 96 151 120 136 123C130 150 105 160 84 148C63 164 34 151 31 130C8 126-1 104 11 83C-2 62 8 40 30 35Z",
-    "cushion" to "M59 12H101Q148 12 148 59V101Q148 148 101 148H59Q12 148 12 101V59Q12 12 59 12Z",
-    "softDiamond" to "M80 3C99 3 109 20 124 35C139 50 157 61 157 80C157 99 139 110 124 125C109 140 99 157 80 157C61 157 51 140 36 125C21 110 3 99 3 80C3 61 21 50 36 35C51 20 61 3 80 3Z",
-    "clover" to "M80 17C113-8 151 8 143 44C168 68 157 105 136 113C136 151 101 166 80 143C51 166 17 148 23 116C-6 97-2 60 20 47C13 11 48-6 80 17Z",
-    "hexagon" to "M55 5H105Q120 5 130 20L151 54Q160 68 154 89L136 133Q130 151 110 154H50Q30 151 24 133L6 89Q0 68 9 54L30 20Q40 5 55 5Z",
-    "octagon" to "M46 4H114Q124 4 132 12L148 28Q156 36 156 46V114Q156 124 148 132L132 148Q124 156 114 156H46Q36 156 28 148L12 132Q4 124 4 114V46Q4 36 12 28L28 12Q36 4 46 4Z",
-    "arch" to "M4 80C4 37 38 4 80 4S156 37 156 80V128Q156 156 128 156H32Q4 156 4 128Z",
-    "pebble" to "M36 10C70-2 110 3 137 24C160 45 164 87 148 120C132 151 97 163 61 151C26 151 1 123 5 88C0 56 9 24 36 10Z"
+private data class PolarHarmonic(val frequency: Int, val amplitude: Double, val phase: Double = 0.0)
+
+private data class OrganicShapeSpec(val baseRadius: Double, val harmonics: List<PolarHarmonic>)
+
+internal val reportShapeKeys = listOf(
+    "flower",
+    "clover",
+    "sunny",
+    "scallop",
+    "cloud",
+    "softBurst",
+    "pebble",
+    "cookie4",
+    "softDiamond",
+    "droplet",
+    "puffy",
+    "bloom",
 )
-internal fun reportShapePath(key: String): Path {
-    if (key == "circle") return Path().apply { addOval(Rect(3f, 3f, 157f, 157f)) }
-    if (key == "cushion") return Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(12f,12f,148f,148f), androidx.compose.ui.geometry.CornerRadius(47f))) }
-    if (key != "scallop") return PathParser().parsePathString(reportShapeData[key] ?: reportShapeData.getValue("squircle")).toPath()
-    fun point(t: Double): DoubleArray {
-        val r=74+4*cos(8*t); val derivative=-32*sin(8*t)
-        return doubleArrayOf(80+r*cos(t),80+r*sin(t),derivative*cos(t)-r*sin(t),derivative*sin(t)+r*cos(t))
+
+private val organicShapeSpecs = mapOf(
+    "flower" to OrganicShapeSpec(
+        baseRadius = 0.870,
+        harmonics = listOf(
+            PolarHarmonic(5, 0.088, -5.0 * PI / 2.0),
+            PolarHarmonic(10, 0.018, -10.0 * PI / 2.0),
+        ),
+    ),
+    "clover" to OrganicShapeSpec(
+        baseRadius = 0.865,
+        harmonics = listOf(
+            PolarHarmonic(3, 0.095, 3.0 * PI / 2.0),
+            PolarHarmonic(6, 0.018, 6.0 * PI / 2.0),
+        ),
+    ),
+    "sunny" to OrganicShapeSpec(
+        baseRadius = 0.880,
+        harmonics = listOf(
+            PolarHarmonic(8, 0.082),
+            PolarHarmonic(16, 0.014),
+        ),
+    ),
+    "scallop" to OrganicShapeSpec(
+        baseRadius = 0.905,
+        harmonics = listOf(
+            PolarHarmonic(10, 0.062),
+        ),
+    ),
+    "cloud" to OrganicShapeSpec(
+        baseRadius = 0.885,
+        harmonics = listOf(
+            PolarHarmonic(5, 0.055, -0.4),
+            PolarHarmonic(2, 0.024, 0.5),
+            PolarHarmonic(3, 0.015, -PI / 2.0),
+        ),
+    ),
+    "softBurst" to OrganicShapeSpec(
+        baseRadius = 0.885,
+        harmonics = listOf(
+            PolarHarmonic(12, 0.074),
+            PolarHarmonic(24, 0.014),
+        ),
+    ),
+    "pebble" to OrganicShapeSpec(
+        baseRadius = 0.880,
+        harmonics = listOf(
+            PolarHarmonic(2, 0.060, -0.65),
+            PolarHarmonic(3, 0.028, 0.9),
+            PolarHarmonic(1, 0.010, -PI / 2.0),
+        ),
+    ),
+    "cookie4" to OrganicShapeSpec(
+        baseRadius = 0.885,
+        harmonics = listOf(
+            PolarHarmonic(4, -0.072),
+            PolarHarmonic(8, -0.016),
+        ),
+    ),
+    "softDiamond" to OrganicShapeSpec(
+        baseRadius = 0.858,
+        harmonics = listOf(
+            PolarHarmonic(4, 0.098),
+            PolarHarmonic(8, 0.020),
+        ),
+    ),
+    "droplet" to OrganicShapeSpec(
+        baseRadius = 0.885,
+        harmonics = listOf(
+            PolarHarmonic(1, -0.042, PI / 2.0),
+            PolarHarmonic(2, 0.042, PI),
+            PolarHarmonic(3, 0.062, 3.0 * PI / 2.0),
+        ),
+    ),
+    "puffy" to OrganicShapeSpec(
+        baseRadius = 0.895,
+        harmonics = listOf(
+            PolarHarmonic(7, 0.058, 0.3),
+            PolarHarmonic(2, 0.020, -0.4 - PI / 2.0),
+        ),
+    ),
+    "bloom" to OrganicShapeSpec(
+        baseRadius = 0.870,
+        harmonics = listOf(
+            PolarHarmonic(6, 0.086),
+            PolarHarmonic(12, 0.018),
+        ),
+    ),
+)
+
+private fun specFor(name: String): OrganicShapeSpec =
+    organicShapeSpecs[name] ?: organicShapeSpecs.getValue("scallop")
+
+internal fun reportShapeNormalizedRadius(name: String, angleRadians: Double): Double {
+    val spec = specFor(name)
+    var radius = spec.baseRadius
+    for (harmonic in spec.harmonics) {
+        radius += harmonic.amplitude * cos(harmonic.frequency * angleRadians + harmonic.phase)
     }
-    val step=PI*2/64; var p=point(0.0)
+    return radius
+}
+
+private fun evaluatePolarPoint(
+    spec: OrganicShapeSpec,
+    angle: Double,
+    cx: Double,
+    cy: Double,
+    rx: Double,
+    ry: Double,
+): DoubleArray {
+    var radius = spec.baseRadius
+    var derivative = 0.0
+    for (harmonic in spec.harmonics) {
+        val theta = harmonic.frequency * angle + harmonic.phase
+        radius += harmonic.amplitude * cos(theta)
+        derivative -= harmonic.frequency * harmonic.amplitude * sin(theta)
+    }
+    val cosT = cos(angle)
+    val sinT = sin(angle)
+    val x = cx + rx * radius * cosT
+    val y = cy + ry * radius * sinT
+    val dx = rx * (derivative * cosT - radius * sinT)
+    val dy = ry * (derivative * sinT + radius * cosT)
+    return doubleArrayOf(x, y, dx, dy)
+}
+
+/** Builds a smooth closed Material 3 Expressive silhouette scaled to [width] x [height]. */
+internal fun reportShapePath(name: String, width: Float = 160f, height: Float = 160f): Path {
+    if (width <= 0f || height <= 0f) return Path()
+    val spec = specFor(name)
+    val steps = 64
+    val step = 2.0 * PI / steps
+    val cx = width * 0.5
+    val cy = height * 0.5
+    val rx = width * 0.5
+    val ry = height * 0.5
+    var p = evaluatePolarPoint(spec, 0.0, cx, cy, rx, ry)
     return Path().apply {
-        moveTo(p[0].toFloat(),p[1].toFloat())
-        for(index in 1..64) {
-            val q=point(index*step)
-            cubicTo((p[0]+p[2]*step/3).toFloat(),(p[1]+p[3]*step/3).toFloat(),(q[0]-q[2]*step/3).toFloat(),(q[1]-q[3]*step/3).toFloat(),q[0].toFloat(),q[1].toFloat())
-            p=q
+        moveTo(p[0].toFloat(), p[1].toFloat())
+        for (index in 1..steps) {
+            val q = evaluatePolarPoint(spec, index * step, cx, cy, rx, ry)
+            cubicTo(
+                (p[0] + p[2] * step / 3.0).toFloat(),
+                (p[1] + p[3] * step / 3.0).toFloat(),
+                (q[0] - q[2] * step / 3.0).toFloat(),
+                (q[1] - q[3] * step / 3.0).toFloat(),
+                q[0].toFloat(),
+                q[1].toFloat(),
+            )
+            p = q
         }
         close()
     }
 }
+
 internal fun reportShapePlan(keys: List<String>): List<String> {
-    var seed=2166136261L.toInt()
-    for(char in keys.firstOrNull() ?: "TurniSync") seed=(seed xor char.code)*16777619
-    fun random(): Double { seed=seed xor(seed shl 13);seed=seed xor(seed ushr 17);seed=seed xor(seed shl 5);return (seed.toLong() and 0xffffffffL)/4294967296.0 }
-    val result=mutableListOf<String>(); var bag=mutableListOf<String>()
+    var seed = 2166136261L.toInt()
+    for (char in keys.firstOrNull() ?: "TurniSync") {
+        seed = (seed xor char.code) * 16777619
+    }
+    if (seed == 0) seed = 0x9E3779B9.toInt()
+    fun random(): Double {
+        seed = seed xor (seed shl 13)
+        seed = seed xor (seed ushr 17)
+        seed = seed xor (seed shl 5)
+        return (seed.toLong() and 0xffffffffL) / 4294967296.0
+    }
+    val result = mutableListOf<String>()
+    var bag = mutableListOf<String>()
     keys.forEach {
-        if(bag.isEmpty()) { bag=reportShapeKeys.toMutableList();for(i in bag.lastIndex downTo 1) { val j=floor(random()*(i+1)).toInt();val old=bag[i];bag[i]=bag[j];bag[j]=old } }
-        val candidate=bag.indexOfFirst { it != result.lastOrNull() && it != result.getOrNull(result.size-2) }.coerceAtLeast(0)
+        if (bag.isEmpty()) {
+            bag = reportShapeKeys.toMutableList()
+            for (i in bag.lastIndex downTo 1) {
+                val j = floor(random() * (i + 1)).toInt()
+                val old = bag[i]
+                bag[i] = bag[j]
+                bag[j] = old
+            }
+        }
+        val candidate = bag.indexOfFirst {
+            it != result.lastOrNull() && it != result.getOrNull(result.size - 2)
+        }.coerceAtLeast(0)
         result.add(bag.removeAt(candidate))
     }
     return result

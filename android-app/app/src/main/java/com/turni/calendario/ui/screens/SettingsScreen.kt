@@ -1,5 +1,6 @@
 package com.turni.calendario.ui.screens
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -41,7 +42,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
@@ -52,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,7 +106,6 @@ import com.turni.calendario.ui.theme.ObsidianPrimary
 import com.turni.calendario.ui.theme.ObsidianSurface
 import com.turni.calendario.ui.theme.ObsidianSurfaceContainer
 import com.turni.calendario.ui.theme.ObsidianSurfaceHigh
-import com.turni.calendario.ui.theme.ObsidianSurfaceHighest
 import com.turni.calendario.ui.theme.OnBrand
 import com.turni.calendario.ui.theme.TextMuted
 import com.turni.calendario.ui.theme.TextPrimary
@@ -485,6 +488,7 @@ private fun PreferenceHeading(title: String, onBack: () -> Unit) {
     val activeWork = ShiftRepository.activeWorkProfile
     val hasMultipleProfiles = ShiftRepository.workProfiles.size > 1
     var workMenuOpen by remember { mutableStateOf(false) }
+    var lastWorkMenuDismissMs by remember { mutableLongStateOf(0L) }
     val scope = rememberCoroutineScope()
     val workBadgeMotion = remember { Animatable(0f) }
     var workBadgeJob by remember { mutableStateOf<Job?>(null) }
@@ -545,8 +549,11 @@ private fun PreferenceHeading(title: String, onBack: () -> Unit) {
                 Modifier
                     .clip(pillShape)
                     .bouncyClickable {
-                        pulseWorkBadge()
-                        workMenuOpen = true
+                        val now = SystemClock.uptimeMillis()
+                        if (!workMenuOpen && now - lastWorkMenuDismissMs > 260L) {
+                            pulseWorkBadge()
+                            workMenuOpen = true
+                        }
                     }
             } else {
                 Modifier
@@ -595,10 +602,14 @@ private fun PreferenceHeading(title: String, onBack: () -> Unit) {
             if (hasMultipleProfiles) {
                 SiteWorkMenu(
                     open = workMenuOpen,
-                    onDismiss = { workMenuOpen = false },
+                    onDismiss = {
+                        workMenuOpen = false
+                        lastWorkMenuDismissMs = SystemClock.uptimeMillis()
+                    },
                     onChoose = { id ->
                         ShiftRepository.setActiveWorkProfile(id)
                         workMenuOpen = false
+                        lastWorkMenuDismissMs = SystemClock.uptimeMillis()
                     },
                 )
             }
@@ -838,18 +849,11 @@ private fun TogglePreferenceRow(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val rowInteraction = remember { MutableInteractionSource() }
-    val chevronInteraction = remember { MutableInteractionSource() }
     val rowPressed by rowInteraction.collectIsPressedAsState()
-    val chevronPressed by chevronInteraction.collectIsPressedAsState()
     val rowPressAlpha by animateFloatAsState(
         targetValue = if (rowPressed) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
         label = "toggleRowPress",
-    )
-    val chevronPressAlpha by animateFloatAsState(
-        targetValue = if (chevronPressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
-        label = "toggleRowChevronPress",
     )
     val tapHighlight = remember { Animatable(0f) }
     val motion = remember { Animatable(0f) }
@@ -883,21 +887,22 @@ private fun TogglePreferenceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp),
+            .heightIn(min = 56.dp)
+            .clip(rowShape)
+            .background(ObsidianSurfaceContainer.copy(alpha = 0.72f * maxOf(rowPressAlpha, tapHighlight.value)))
+            .clickable(
+                interactionSource = rowInteraction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = openContentDescription,
+            ) { openWithMotion() }
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 56.dp)
-                .clip(rowShape)
-                .background(ObsidianSurfaceContainer.copy(alpha = 0.72f * maxOf(rowPressAlpha, tapHighlight.value)))
-                .clickable(
-                    interactionSource = rowInteraction,
-                    indication = null,
-                    role = Role.Button,
-                ) { openWithMotion() }
-                .padding(horizontal = 4.dp, vertical = 9.dp),
+                .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SettingsRowIconBadge(
@@ -970,29 +975,15 @@ private fun TogglePreferenceRow(
                 contentDescription = switchContentDescription
             },
         )
-        Spacer(Modifier.width(4.dp))
-        Box(
-            modifier = Modifier
-                .size(width = 40.dp, height = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ObsidianSurfaceContainer.copy(alpha = 0.72f * maxOf(chevronPressAlpha, tapHighlight.value)))
-                .semantics { contentDescription = openContentDescription }
-                .clickable(
-                    interactionSource = chevronInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClickLabel = openContentDescription,
-                ) { openWithMotion() },
-            contentAlignment = Alignment.Center,
-        ) {
-            SiteIconMotion(
-                name = "chevron-right",
-                description = null,
-                modifier = Modifier.size(16.dp),
-                tint = TextSecondary,
-                progress = chevronPhase,
-            )
-        }
+        Spacer(Modifier.width(8.dp))
+        SiteIconMotion(
+            name = "chevron-right",
+            description = null,
+            modifier = Modifier.size(16.dp),
+            tint = TextSecondary,
+            progress = chevronPhase,
+        )
+        Spacer(Modifier.width(6.dp))
     }
 }
 
@@ -1038,19 +1029,119 @@ private fun PreferenceToggle(
 }
 
 @Composable
+private fun DeleteOptionRadioRow(
+    selected: Boolean,
+    title: String,
+    subtitle: String,
+    onSelect: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val palette = currentTurniPalette
+    val targetFill = if (selected) Color(palette.danger.fill) else ObsidianSurfaceContainer
+    val tileFill by animateColorAsState(targetFill, tween(180), label = "deleteOptionTileFill")
+    val ringColor by animateColorAsState(
+        targetValue = if (selected) Color(palette.destructive) else ObsidianBorderSubtle,
+        animationSpec = tween(180),
+        label = "deleteOptionRing",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) Color(palette.destructive).copy(alpha = 0.45f) else ObsidianBorderSubtle.copy(alpha = 0.55f),
+        animationSpec = tween(180),
+        label = "deleteOptionBorder",
+    )
+    val dotScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "deleteOptionDotScale",
+    )
+    val inkColor = if (selected) {
+        readableInk(targetFill, Color(palette.danger.ink))
+    } else {
+        TextPrimary
+    }
+    val subtitleColor = if (selected) {
+        inkColor.copy(alpha = 0.85f)
+    } else {
+        TextSecondary
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(tileFill)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .selectable(
+                selected = selected,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.RadioButton,
+                onClick = {
+                    runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                    onSelect()
+                },
+            )
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .border(2.dp, ringColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (dotScale > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .size(11.dp)
+                        .graphicsLayer {
+                            scaleX = dotScale
+                            scaleY = dotScale
+                        }
+                        .clip(CircleShape)
+                        .background(Color(palette.destructive)),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = inkColor,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = subtitleColor,
+            )
+        }
+    }
+}
+
+@Composable
 private fun PreferenceDeleteDialog(
     step: Int,
     onClose: () -> Unit,
     onContinue: () -> Unit,
     onDelete: (resetToTutorial: Boolean) -> Unit,
 ) {
-    var acknowledged by remember { mutableStateOf(false) }
     var resetToTutorial by remember { mutableStateOf(false) }
-    var countdownSeconds by remember(step) { mutableIntStateOf(if (step == 2) 5 else 0) }
+    var secondsLeft by remember(step) { mutableIntStateOf(if (step == 2) 3 else 0) }
     val trashMotion = remember { Animatable(0f) }
-    val haptic = LocalHapticFeedback.current
     val palette = currentTurniPalette
-    val canContinue = step == 1 || (acknowledged && countdownSeconds == 0)
+    val canContinue = step == 1 || secondsLeft == 0
     val targetActionFill = if (canContinue) Color(palette.destructive) else ObsidianSurfaceHigh
     val targetActionInk = if (canContinue) Color(palette.onDestructive) else TextMuted
     val actionFill by animateColorAsState(targetActionFill, tween(180), label = "deleteActionFill")
@@ -1058,17 +1149,16 @@ private fun PreferenceDeleteDialog(
 
     LaunchedEffect(step) {
         if (step == 1) {
-            acknowledged = false
             resetToTutorial = false
         }
         trashMotion.snapTo(0f)
         trashMotion.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
         trashMotion.snapTo(0f)
         if (step == 2) {
-            countdownSeconds = 5
-            while (countdownSeconds > 0) {
+            secondsLeft = 3
+            for (remaining in 2 downTo 0) {
                 delay(1000L)
-                countdownSeconds--
+                secondsLeft = remaining
             }
         }
     }
@@ -1132,162 +1222,46 @@ private fun PreferenceDeleteDialog(
                     color = TextPrimary,
                 )
                 Text(
-                    text = "Sei sicuro di voler eliminare definitivamente tutti i turni? Questa azione è irreversibile.",
+                    text = if (currentStep == 1) {
+                        "Sei sicuro di voler eliminare definitivamente tutti i turni? Questa azione è irreversibile."
+                    } else {
+                        "Scegli quale operazione eseguire. Questa azione è irreversibile."
+                    },
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     color = TextPrimary,
                 )
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ObsidianSurfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Tutti i calendari\nI modelli di turno e i lavori restano disponibili.",
-                        modifier = Modifier.padding(14.dp),
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = TextSecondary,
-                    )
-                }
-                if (currentStep == 2) {
-                    val targetAckFill = if (acknowledged) Color(palette.danger.fill) else ObsidianSurfaceContainer
-                    val ackFill by animateColorAsState(targetAckFill, tween(180), label = "ackTileFill")
-                    val boxFill by animateColorAsState(
-                        targetValue = if (acknowledged) Color(palette.destructive) else ObsidianSurfaceHighest,
-                        animationSpec = tween(180),
-                        label = "ackBoxFill",
-                    )
-                    val ackInk = if (acknowledged) {
-                        readableInk(targetAckFill, Color(palette.danger.ink))
-                    } else {
-                        TextPrimary
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(ackFill)
-                            .toggleable(
-                                value = acknowledged,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Checkbox,
-                                onValueChange = { next ->
-                                    try {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    } catch (_: Exception) {
-                                    }
-                                    acknowledged = next
-                                },
-                            )
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                if (currentStep == 1) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ObsidianSurfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(boxFill),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = acknowledged,
-                                enter = fadeIn(tween(150)) + scaleIn(tween(180), initialScale = 0.6f),
-                                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.6f),
-                            ) {
-                                SiteIcon(
-                                    name = "check",
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = Color(palette.onDestructive),
-                                )
-                            }
-                        }
                         Text(
-                            text = "Ho capito che i turni e i relativi dettagli verranno eliminati.",
+                            text = "Tutti i calendari\nI modelli di turno e i lavori restano disponibili.",
+                            modifier = Modifier.padding(14.dp),
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
-                            fontWeight = if (acknowledged) FontWeight.SemiBold else FontWeight.Medium,
-                            color = ackInk,
-                            modifier = Modifier.weight(1f),
+                            color = TextSecondary,
                         )
                     }
-                    val targetResetFill = if (resetToTutorial) Color(palette.danger.fill) else ObsidianSurfaceContainer
-                    val resetFill by animateColorAsState(targetResetFill, tween(180), label = "resetTutorialFill")
-                    val resetBoxFill by animateColorAsState(
-                        targetValue = if (resetToTutorial) Color(palette.destructive) else ObsidianSurfaceHighest,
-                        animationSpec = tween(180),
-                        label = "resetTutorialBoxFill",
-                    )
-                    val resetInk = if (resetToTutorial) {
-                        readableInk(targetResetFill, Color(palette.danger.ink))
-                    } else {
-                        TextPrimary
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(resetFill)
-                            .toggleable(
-                                value = resetToTutorial,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Checkbox,
-                                onValueChange = { next ->
-                                    try {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    } catch (_: Exception) {
-                                    }
-                                    resetToTutorial = next
-                                },
-                            )
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                } else {
+                    Column(
+                        modifier = Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(resetBoxFill),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = resetToTutorial,
-                                enter = fadeIn(tween(150)) + scaleIn(tween(180), initialScale = 0.6f),
-                                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.6f),
-                            ) {
-                                SiteIcon(
-                                    name = "check",
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = Color(palette.onDestructive),
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "Elimina tutto e ricomincia dal tutorial iniziale",
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = if (resetToTutorial) FontWeight.SemiBold else FontWeight.Medium,
-                                color = resetInk,
-                            )
-                            if (resetToTutorial) {
-                                Text(
-                                    text = "Verranno azzerati anche lavori, modelli di turno, rotazioni e impostazioni.",
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    color = resetInk.copy(alpha = 0.85f),
-                                )
-                            }
-                        }
+                        DeleteOptionRadioRow(
+                            selected = !resetToTutorial,
+                            title = "Elimina solo turni e dati",
+                            subtitle = "Mantiene configurazione, lavori, modelli e tutorial completato.",
+                            onSelect = { resetToTutorial = false },
+                        )
+                        DeleteOptionRadioRow(
+                            selected = resetToTutorial,
+                            title = "Elimina tutto e riparti dal tutorial iniziale",
+                            subtitle = "Cancella i dati e resetta lavori, impostazioni e percorso guidato iniziale.",
+                            onSelect = { resetToTutorial = true },
+                        )
                     }
                 }
             }
@@ -1313,7 +1287,7 @@ private fun PreferenceDeleteDialog(
                 Text(
                     text = when {
                         step == 1 -> "Continua"
-                        countdownSeconds > 0 -> "Attendi ${countdownSeconds}s…"
+                        secondsLeft > 0 -> "Attendi ${secondsLeft}s…"
                         else -> "Conferma eliminazione"
                     },
                     fontSize = 13.sp,

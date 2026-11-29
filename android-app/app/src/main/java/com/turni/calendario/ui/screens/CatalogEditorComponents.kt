@@ -109,6 +109,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.turni.calendario.model.ShiftCategory
+import com.turni.calendario.model.ShiftChronologicalComparator
 import com.turni.calendario.model.ShiftDefinition
 import com.turni.calendario.model.ShiftRotation
 import com.turni.calendario.model.WorkProfile
@@ -2344,6 +2346,15 @@ fun WorkProfileEditorScreen(
     var maxConsecutiveText by remember(profile.id, isNew) {
         mutableStateOf(if (isNew) "" else profile.maxConsecutiveWorkDays.takeIf { it > 0 }?.toString().orEmpty())
     }
+    var consecutiveResetOnEmptyDay by remember(profile.id, isNew) {
+        mutableStateOf(profile.consecutiveResetOnEmptyDay)
+    }
+    var consecutiveUseCustomResetShifts by remember(profile.id, isNew) {
+        mutableStateOf(profile.consecutiveUseCustomResetShifts)
+    }
+    var consecutiveResetShiftIds by remember(profile.id, isNew) {
+        mutableStateOf(profile.consecutiveResetShiftIds)
+    }
     var lastHoursText by remember(profile.id, isNew) { mutableStateOf(hoursText) }
     var lastRestText by remember(profile.id, isNew) { mutableStateOf(restText) }
     var lastMaxConsecutiveText by remember(profile.id, isNew) { mutableStateOf(maxConsecutiveText) }
@@ -2827,6 +2838,156 @@ fun WorkProfileEditorScreen(
                                     enabled = parsedConsecutive < 14,
                                 )
                             }
+                            AnimatedVisibility(
+                                visible = parsedConsecutive > 0,
+                                enter = expandVertically(spring()) + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                val workShifts = ShiftRepository.shiftDefinitions
+                                    .filter { it.workProfileId == profile.id }
+                                    .sortedWith(
+                                        compareBy<ShiftDefinition> { it.category == ShiftCategory.LAVORO }
+                                            .then(ShiftChronologicalComparator),
+                                    )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    SettingsDivider()
+                                    Text(
+                                        text = "Azzeramento conteggio",
+                                        color = TextPrimary,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(ObsidianSurfaceContainer)
+                                            .tactileNoFlashClick {
+                                                consecutiveResetOnEmptyDay = !consecutiveResetOnEmptyDay
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "Giorni vuoti (senza turno)",
+                                                color = TextPrimary,
+                                                fontSize = 13.sp,
+                                                lineHeight = 17.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            Text(
+                                                text = "Azzera la serie se lasci un giorno vuoto",
+                                                color = TextSecondary,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                            )
+                                        }
+                                        TurniSwitch(
+                                            checked = consecutiveResetOnEmptyDay,
+                                            onCheckedChange = { consecutiveResetOnEmptyDay = it },
+                                        )
+                                    }
+                                    SlidingSegmentBar(
+                                        items = listOf(
+                                            "Automatico" to null,
+                                            "Turni scelti" to null,
+                                        ),
+                                        selectedIndex = if (consecutiveUseCustomResetShifts) 1 else 0,
+                                        onSelect = { index ->
+                                            consecutiveUseCustomResetShifts = index == 1
+                                        },
+                                        height = 40.dp,
+                                    )
+                                    AnimatedVisibility(
+                                        visible = consecutiveUseCustomResetShifts,
+                                        enter = expandVertically(spring()) + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut(),
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (workShifts.isEmpty()) {
+                                                Text(
+                                                    text = "Nessun turno definito per questo lavoro.",
+                                                    color = TextSecondary,
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 15.sp,
+                                                )
+                                            } else {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    workShifts.forEach { def ->
+                                                        ConsecutiveResetShiftChip(
+                                                            shift = def,
+                                                            selected = def.id in consecutiveResetShiftIds,
+                                                            onClick = {
+                                                                consecutiveResetShiftIds =
+                                                                    if (def.id in consecutiveResetShiftIds) {
+                                                                        consecutiveResetShiftIds - def.id
+                                                                    } else {
+                                                                        consecutiveResetShiftIds + def.id
+                                                                    }
+                                                            },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            AnimatedVisibility(
+                                                visible = consecutiveResetShiftIds.isEmpty() && !consecutiveResetOnEmptyDay,
+                                                enter = expandVertically(spring()) + fadeIn(),
+                                                exit = shrinkVertically() + fadeOut(),
+                                            ) {
+                                                val dark = TurniThemeState.dark
+                                                val warnStyle = shiftColorStyle(
+                                                    ExpressivePastel.AMBER.sourceColor,
+                                                    dark,
+                                                    ObsidianSurface,
+                                                )
+                                                val warnFill = lerp(
+                                                    ObsidianSurfaceContainer,
+                                                    warnStyle.codeFill,
+                                                    if (dark) 0.22f else 0.34f,
+                                                )
+                                                val warnInk = readableInk(warnFill, TextPrimary)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(warnFill)
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    SiteIcon(
+                                                        name = "alert-triangle",
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(15.dp),
+                                                        tint = warnInk,
+                                                    )
+                                                    Text(
+                                                        text = "Nessun azzeramento attivo: scegli almeno un turno o attiva i giorni vuoti.",
+                                                        color = warnInk,
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 15.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2974,6 +3135,9 @@ fun WorkProfileEditorScreen(
                             ccnlDocumentName = documentName,
                             ccnlDocumentUri = savedUri,
                             maxConsecutiveWorkDays = parsedConsecutive,
+                            consecutiveResetOnEmptyDay = consecutiveResetOnEmptyDay,
+                            consecutiveUseCustomResetShifts = consecutiveUseCustomResetShifts,
+                            consecutiveResetShiftIds = consecutiveResetShiftIds,
                         )
                         finish { onSave(saved) }
                     }.onFailure { documentError = "Impossibile salvare il documento. Riprova." }
@@ -2988,6 +3152,76 @@ fun WorkProfileEditorScreen(
                 finish { onDelete(profile.id) }
             }
         }
+    }
+}
+
+@Composable
+private fun ConsecutiveResetShiftChip(
+    shift: ShiftDefinition,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val dark = TurniThemeState.dark
+    val shiftColor = Color(shift.colorHex)
+    val style = remember(shift.colorHex, shift.id, dark) {
+        shiftColorStyle(
+            source = shiftColor,
+            dark = dark,
+            backdrop = ObsidianSurfaceContainer,
+            definitionId = shift.id,
+        )
+    }
+    val targetBg = if (selected) {
+        lerp(ObsidianSurfaceContainer, style.codeFill, if (dark) 0.24f else 0.34f)
+    } else {
+        ObsidianSurfaceContainer
+    }
+    val targetRing = if (selected) {
+        harmonizedSelectionRing(shiftColor, ObsidianSurfaceContainer)
+    } else {
+        Color.Transparent
+    }
+    val bg by animateColorAsState(targetBg, tween(180), label = "resetShiftChipBg")
+    val ring by animateColorAsState(targetRing, tween(180), label = "resetShiftChipRing")
+    val chipShape = RoundedCornerShape(12.dp)
+
+    Row(
+        modifier = Modifier
+            .clip(chipShape)
+            .background(bg)
+            .border(2.dp, ring, chipShape)
+            .semantics {
+                this.selected = selected
+                this.role = Role.Checkbox
+            }
+            .tactileNoFlashClick(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(pastelSheenBrush(style.codeFill, style.codeInk))
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = shift.shortCode.take(4),
+                color = style.codeInk,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+        Text(
+            text = shift.name,
+            color = if (selected) readableInk(targetBg, TextPrimary) else TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

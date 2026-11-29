@@ -4,6 +4,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 data class MinimumRestWarning(val previousId:String,val nextId:String,val date:LocalDate,val restMinutes:Long,val requiredHours:Int) {
     val description:String get() = if(restMinutes<0) "Turni sovrapposti · riposo minimo ${requiredHours} h" else
@@ -99,7 +100,7 @@ data class ConsecutiveShiftWarning(
         get() = "$consecutiveDays turni lavorativi di fila · limite $maxAllowed"
 }
 
-/** Counts consecutive working days per profile, resetting on non-working days or calendar gaps. */
+/** Counts consecutive working days per profile, resetting on configured non-working days or calendar gaps. */
 fun consecutiveShiftWarnings(
     assignments: List<AssignedShift>,
     definitions: List<ShiftDefinition>,
@@ -121,10 +122,24 @@ fun consecutiveShiftWarnings(
         var streak = 0
         var prevDate: LocalDate? = null
         for ((date, dayDefs) in byDate) {
-            if (prevDate != null && prevDate.plusDays(1) != date) {
+            if (prevDate != null &&
+                ChronoUnit.DAYS.between(prevDate, date) > 1L &&
+                profile.consecutiveResetOnEmptyDay
+            ) {
                 streak = 0
             }
-            if (dayDefs.any { it.category == ShiftCategory.LAVORO }) {
+            val incrementsWork: Boolean
+            val resetsStreak: Boolean
+            if (profile.consecutiveUseCustomResetShifts) {
+                incrementsWork = dayDefs.any {
+                    it.category == ShiftCategory.LAVORO && it.id !in profile.consecutiveResetShiftIds
+                }
+                resetsStreak = dayDefs.any { it.id in profile.consecutiveResetShiftIds }
+            } else {
+                incrementsWork = dayDefs.any { it.category == ShiftCategory.LAVORO }
+                resetsStreak = !incrementsWork
+            }
+            if (incrementsWork) {
                 streak += 1
                 if (streak > profile.maxConsecutiveWorkDays) {
                     warnings.add(
@@ -136,7 +151,7 @@ fun consecutiveShiftWarnings(
                         )
                     )
                 }
-            } else {
+            } else if (resetsStreak) {
                 streak = 0
             }
             prevDate = date

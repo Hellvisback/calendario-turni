@@ -169,6 +169,9 @@ object GoogleDriveBackupHelper {
                 put("ccnlDocumentName", p.ccnlDocumentName ?: "")
                 put("ccnlDocumentUri", p.ccnlDocumentUri ?: "")
                 put("maxConsecutiveWorkDays", p.maxConsecutiveWorkDays)
+                put("consecutiveResetOnEmptyDay", p.consecutiveResetOnEmptyDay)
+                put("consecutiveUseCustomResetShifts", p.consecutiveUseCustomResetShifts)
+                put("consecutiveResetShiftIds", JSONArray(p.consecutiveResetShiftIds.sorted()))
             }
             profilesArray.put(pObj)
         }

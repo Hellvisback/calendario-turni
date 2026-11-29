@@ -384,7 +384,10 @@ data class WorkProfile(
     val enableAdvancedCalc: Boolean = false,
     val ccnlDocumentName: String? = null,
     val ccnlDocumentUri: String? = null,
-    val maxConsecutiveWorkDays: Int = 0
+    val maxConsecutiveWorkDays: Int = 0,
+    val consecutiveResetOnEmptyDay: Boolean = true,
+    val consecutiveUseCustomResetShifts: Boolean = false,
+    val consecutiveResetShiftIds: Set<String> = emptySet()
 ) {
     val linkedCcnl: CcnlDefinition
         get() = CcnlCatalog.findByCode(ccnlCode)

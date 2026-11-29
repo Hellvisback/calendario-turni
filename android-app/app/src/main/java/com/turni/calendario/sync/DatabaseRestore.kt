@@ -64,7 +64,10 @@ object DatabaseRestore {
             colorHex = o.optLong("colorHex", 0xFF0284C7), iconKey = o.optString("iconKey", "work"),
             isDefault = o.optBoolean("isDefault"), enableAdvancedCalc = o.optBoolean("enableAdvancedCalc"),
             ccnlDocumentName = o.optional("ccnlDocumentName"), ccnlDocumentUri = o.optional("ccnlDocumentUri"),
-            maxConsecutiveWorkDays = o.optInt("maxConsecutiveWorkDays", 6).coerceIn(0, 31)
+            maxConsecutiveWorkDays = o.optInt("maxConsecutiveWorkDays", 6).coerceIn(0, 31),
+            consecutiveResetOnEmptyDay = o.optBoolean("consecutiveResetOnEmptyDay", true),
+            consecutiveUseCustomResetShifts = o.optBoolean("consecutiveUseCustomResetShifts", false),
+            consecutiveResetShiftIds = o.optJSONArray("consecutiveResetShiftIds")?.strings()?.toSet() ?: emptySet()
         ) }
         val activeWork = root.optString("activeWorkProfileId", previous.activeWorkProfileId).takeIf { id -> profiles.any { it.id == id } } ?: profiles.first().id
         val rotations = root.items("rotations", previous.rotations) { o ->

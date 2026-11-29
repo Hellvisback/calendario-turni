@@ -1,5 +1,6 @@
 package com.turni.calendario.ui.screens
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -97,6 +98,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
     var selectShift by remember{mutableStateOf<LocalDate?>(null)}
     var addSecondary by remember{mutableStateOf(false)}
     var workMenu by remember{mutableStateOf(false)}
+    var lastWorkMenuDismissMs by remember{mutableStateOf(0L)}
     var feedback by remember{mutableStateOf<ActionFeedback?>(null)}
     var paintRequest by remember{mutableStateOf<CalendarPaintRequest?>(null)}
     var paintSequence by remember{mutableStateOf(0L)}
@@ -140,7 +142,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
         }
     }
     fun closeEditor(){editing=false;paintRequest=null;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null}
-    BackHandler(active&&(editing||selectedDate!=null||workMenu)){when{workMenu->workMenu=false;selectedDate!=null->selectedDate=null;eraseAnchor!=null->{eraseAnchor=null;feedback=null};bellAnchor!=null->{bellAnchor=null;feedback=null};rangeGesture!=null->{rangeGesture=null;anchor=null;rangeEnd=null;feedback=null};else->closeEditor()}}
+    BackHandler(active&&(editing||selectedDate!=null||workMenu)){when{workMenu->{workMenu=false;lastWorkMenuDismissMs=SystemClock.uptimeMillis()};selectedDate!=null->selectedDate=null;eraseAnchor!=null->{eraseAnchor=null;feedback=null};bellAnchor!=null->{bellAnchor=null;feedback=null};rangeGesture!=null->{rangeGesture=null;anchor=null;rangeEnd=null;feedback=null};else->closeEditor()}}
     fun changeMonth(direction:Int){
         motion?.cancel()
         if(direction!=0)Snapshot.withMutableSnapshot {
@@ -235,7 +237,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                     IconButton(onClick={changeMonth(-1)},modifier=Modifier.size(32.dp)){SiteIcon("chevron-left","Mese precedente",Modifier.size(21.dp))}
                     Text(androidx.compose.ui.text.buildAnnotatedString {
                         append(month.month.getDisplayName(TextStyle.FULL,Locale.ITALIAN).replaceFirstChar{it.titlecase(Locale.ITALIAN)})
-                        pushStyle(androidx.compose.ui.text.SpanStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=ObsidianSecondary))
+                        pushStyle(androidx.compose.ui.text.SpanStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=BrandInk))
                         append(" "+month.year);pop()
                     },color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,
                         modifier=Modifier.weight(1f,fill=false))
@@ -264,12 +266,28 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                 if(!editing){
                     Row(Modifier.widthIn(max=132.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.End){
                     Box {
-                        Row(Modifier.widthIn(max=if(todayButtonState.currentState||todayButtonState.targetState)64.dp else 96.dp).heightIn(min=44.dp).bouncyClickable{workMenu=!workMenu}.padding(horizontal=5.dp),
+                        Row(Modifier.widthIn(max=if(todayButtonState.currentState||todayButtonState.targetState)64.dp else 96.dp).heightIn(min=44.dp).bouncyClickable{
+                            if(!workMenu && SystemClock.uptimeMillis() - lastWorkMenuDismissMs > 260L) {
+                                workMenu = true
+                            }
+                        }.padding(horizontal=5.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                             Icon(workProfileIcon(ShiftRepository.activeWorkProfile.iconKey),null,tint=TextSecondary,modifier=Modifier.size(16.dp))
                             Text(ShiftRepository.activeWorkProfile.name,color=TextSecondary,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
-                        SiteWorkMenu(workMenu,onDismiss={workMenu=false},onChoose={id->ShiftRepository.setActiveWorkProfile(id);workMenu=false;selectedDate=null})
+                        SiteWorkMenu(
+                            workMenu,
+                            onDismiss={
+                                workMenu=false
+                                lastWorkMenuDismissMs=SystemClock.uptimeMillis()
+                            },
+                            onChoose={id->
+                                ShiftRepository.setActiveWorkProfile(id)
+                                workMenu=false
+                                lastWorkMenuDismissMs=SystemClock.uptimeMillis()
+                                selectedDate=null
+                            }
+                        )
                     }
                     IconButton(onClick=onOpenSettings,modifier=Modifier.size(36.dp)){SiteIcon("settings","Impostazioni",Modifier.size(21.dp))}
                     }

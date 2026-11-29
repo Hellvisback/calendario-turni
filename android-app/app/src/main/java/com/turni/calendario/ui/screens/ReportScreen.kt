@@ -24,7 +24,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
@@ -469,27 +469,37 @@ private data class DialSector(val start: Float, val end: Float, val outline: Pat
 
 @Composable
 private fun ReportDistributionDial(metrics:List<ShiftMetric>,colors:List<Color>,total:Int,animation:ReportProgress) {
-    val sweep = 270f
+    val sweep = 280f
+    val startAngle = 130f
     val sectors = remember(metrics) { reportRingBoundaries(metrics.map { it.count }, 0f, sweep, 0f) }
-    val track = ObsidianBorderSubtle.copy(alpha = 0.55f)
+    val track = ObsidianBorderSubtle.copy(alpha = 0.48f)
+    val badgeFill = ObsidianSurfaceHigh.copy(alpha = 0.72f)
+    val badgeBorder = ObsidianBorderSubtle.copy(alpha = 0.50f)
     val cardSurface = ObsidianSurface
     val hairlineColor = Color(currentTurniPalette.outline).copy(alpha = 0.28f)
     Column(horizontalAlignment=Alignment.CenterHorizontally) {
-        Box(Modifier.size(106.dp,92.dp),contentAlignment=Alignment.Center) {
+        Box(Modifier.size(108.dp,98.dp),contentAlignment=Alignment.Center) {
             Spacer(Modifier.matchParentSize().drawWithCache {
                 val outer = size.width / 2f
-                val inner = outer - 11.dp.toPx()
+                val strokeWidth = 13.8.dp.toPx()
+                val inner = outer - strokeWidth
                 val center = Offset(outer, outer)
-                val outerBounds = Rect(center,outer)
-                val innerBounds = Rect(center,inner)
-                val maxCorner = 3.dp.toPx()
+                val outerBounds = Rect(center, outer)
+                val innerBounds = Rect(center, inner)
+                val halfThickness = (outer - inner) * 0.5f
+                val badgeSize = 56.dp.toPx()
+                val badgePath = reportShapePath("scallop", badgeSize, badgeSize)
+                val badgeOffset = Offset(center.x - badgeSize * 0.5f, center.y - badgeSize * 0.5f)
+                val badgeStroke = 0.9.dp.toPx()
+                val sectorStroke = 0.6.dp.toPx()
                 fun point(radius:Float,angle:Float):Offset {
                     val radians = Math.toRadians(angle.toDouble())
                     return center + Offset(radius*cos(radians).toFloat(),radius*sin(radians).toFloat())
                 }
                 fun outline(start:Float,span:Float,path:Path): Path {
-                    // Bound each corner by the sector's own arc length, including during reveal.
-                    val corner = minOf(maxCorner,inner*Math.toRadians(span.toDouble()).toFloat()*.42f)
+                    // Round into capsule ends while shrinking smoothly for micro-segments and reveal.
+                    val spanRad = Math.toRadians(span.toDouble()).toFloat()
+                    val corner = minOf(halfThickness * 0.98f, inner * spanRad * 0.45f)
                     val outerInset = Math.toDegrees((corner/outer).toDouble()).toFloat()
                     val innerInset = Math.toDegrees((corner/inner).toDouble()).toFloat()
                     val end = start + span
@@ -508,32 +518,38 @@ private fun ReportDistributionDial(metrics:List<ShiftMetric>,colors:List<Color>,
                         close()
                     }
                 }
-                val startAngle = 135f
                 val trackPath = outline(startAngle,sweep,Path())
                 val partial = Path()
-                val slices = sectors.mapIndexed { index, boundary ->
-                    val span = boundary.endDistance - boundary.startDistance
-                    val halfGap = minOf(1.25f,span * .08f)
+                val slices = sectors.mapIndexedNotNull { index, boundary ->
+                    val rawSpan = boundary.endDistance - boundary.startDistance
+                    val halfGap = minOf(2.2f, rawSpan * 0.22f)
                     val start = boundary.startDistance + if(index==0) 0f else halfGap
                     val end = boundary.endDistance - if(index==sectors.lastIndex) 0f else halfGap
-                    DialSector(start,end,outline(startAngle+start,end-start,Path()))
+                    if (end - start < 0.25f) null
+                    else index to DialSector(start,end,outline(startAngle+start,end-start,Path()))
                 }
                 onDrawBehind {
-                    drawPath(trackPath,track)
+                    translate(badgeOffset.x, badgeOffset.y) {
+                        drawPath(badgePath, badgeFill)
+                        drawPath(badgePath, badgeBorder, style = Stroke(badgeStroke))
+                    }
+                    drawPath(trackPath, track)
                     val head = sweep * animation.value.coerceIn(0f,1f)
-                    for ((index,slice) in slices.withIndex()) {
+                    for ((index, slice) in slices) {
                         if (head <= slice.start) break
+                        val visibleSpan = minOf(head, slice.end) - slice.start
+                        if (visibleSpan < 0.25f) continue
                         val visible = if (head >= slice.end) slice.outline else
-                            outline(startAngle+slice.start,head-slice.start,partial)
+                            outline(startAngle+slice.start,visibleSpan,partial)
                         val sectorColor = colors[index]
                         drawPath(visible, sectorColor)
                         if (contrastRatio(cardSurface, sectorColor) < 1.35f) {
-                            drawPath(visible, hairlineColor, style = Stroke(0.6.dp.toPx()))
+                            drawPath(visible, hairlineColor, style = Stroke(sectorStroke))
                         }
                     }
                 }
             })
-            ReportAnimatedValue(total.toFloat(),animation,modifier=Modifier.offset(y=7.dp),fontSize=if(total>=1000)19.sp else 24.sp,fontWeight=FontWeight.Bold)
+            ReportAnimatedValue(total.toFloat(),animation,modifier=Modifier.offset(y=5.dp),fontSize=if(total>=1000)19.sp else 24.sp,fontWeight=FontWeight.Bold)
         }
         Text("Turni totali",fontSize=11.sp,color=reportMuted)
     }
@@ -626,12 +642,11 @@ private fun ReportMetric(name:String,color:Color,count:Int,hours:Float,allDay:Bo
             else readableChartTint(background, ink, ink, .03f)
         ),
         start=Offset(15f,5f),end=Offset(145f,155f)) }
-    val path=remember(shape){reportShapePath(shape)}
+    val path=remember(shape){reportShapePath(shape, 160f, 160f)}
     Box(modifier.aspectRatio(1f).graphicsLayer{val entrance=reportEntranceProgress(animation.value,index);alpha=entrance;translationY=(1-entrance)*12;scaleX=.94f+.06f*entrance;scaleY=scaleX;rotationZ=(if(index%2==0)-.8f else .8f)*(1-entrance)},contentAlignment=Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             scale(size.width/160f,size.height/160f,pivot=Offset.Zero) {
-                fun drawFace() { drawPath(path,face) }
-                if(shape=="cushion")rotate(-12f,Offset(80f,80f)){drawFace()} else drawFace()
+                drawPath(path,face)
             }
         }
         Column(Modifier.fillMaxWidth(.76f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {

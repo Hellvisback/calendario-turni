@@ -252,6 +252,29 @@ private fun Modifier.tactileCardClickable(
 }
 
 @Composable
+private fun StatisticsSectionHeader(
+    title: String,
+    caption: String,
+    accent: ExpressivePastel,
+    trailing: String? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionLabel(
+            text = title,
+            trailing = trailing,
+            accent = accent,
+        )
+        Text(
+            text = caption,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = TextSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+@Composable
 private fun StatisticsRulesOverview(
     definitions: List<ShiftDefinition>,
     rules: List<StatisticsRule>,
@@ -289,8 +312,9 @@ private fun StatisticsRulesOverview(
         .sortedBy { (_, def) -> definitionIndex[def.id] ?: Int.MAX_VALUE }
     val showWork = definitions.map { it.workProfileId }.distinct().size > 1
 
-    SectionLabel(
-        text = "Esclusioni nei festivi",
+    StatisticsSectionHeader(
+        title = "Esclusioni nei festivi",
+        caption = "Scegli quali turni non vanno conteggiati nelle statistiche quando cadono in un giorno festivo.",
         accent = ExpressivePastel.CORAL,
     )
     HolidayExclusionCard(
@@ -323,8 +347,9 @@ private fun StatisticsRulesOverview(
 
     Spacer(Modifier.height(6.dp))
 
-    SectionLabel(
-        text = "Sostituzioni di turno",
+    StatisticsSectionHeader(
+        title = "Sostituzioni di turno",
+        caption = "Stabilisce quale turno prevale nei conteggi quando un'assenza cade sopra un turno di lavoro.",
         trailing = if (visibleRules.isEmpty()) null else "${visibleRules.size}",
         accent = ExpressivePastel.LAVENDER,
     )

@@ -688,166 +688,56 @@ fun CloudBackupScreen(onDismiss:()->Unit,restoreOnly:Boolean=false,onRestored:()
         }
     }
     if (history.isNotEmpty()) {
-        TurniSafeBottomDialog(
+        BackupHistoryDialog(
+            items = history,
+            icon = "cloud",
+            title = "Copie su Google Drive",
+            subtitle = "Scegli una copia per vedere l’anteprima.",
+            enabled = enabled,
+            itemLabel = { index, copy ->
+                "${if (index == 0) "Ultima · " else ""}${formatBackupTime(copy.modifiedTime)}"
+            },
             onClose = {
                 history = emptyList()
                 historyToken = null
             },
-            scrollContent = false,
-        ) { finish ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                NeutralIconBadge(
-                    icon = "cloud",
-                    size = 40.dp,
-                    cornerRadius = 12.dp,
-                    iconSize = 19.dp,
-                    fill = ObsidianPrimaryContainer,
-                    tint = BrandInk,
-                )
-                Text(
-                    text = "Copie su Google Drive",
-                    modifier = Modifier.weight(1f),
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    lineHeight = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                TonalIconButton(
-                    icon = "x",
-                    contentDescription = "Chiudi",
-                    onClick = {
-                        finish {
-                            history = emptyList()
-                            historyToken = null
+            onSelect = { copy, finish ->
+                val token = historyToken
+                val owner = historyOwner
+                finish {
+                    history = emptyList()
+                    historyToken = null
+                    if (token != null && owner != null) {
+                        prepareRestore("Google Drive · ${formatBackupTime(copy.modifiedTime)}", owner) {
+                            GoogleDriveRemote.download(token, copy.id)
                         }
-                    },
-                    size = 36.dp,
-                    cornerRadius = 12.dp,
-                    fill = Color(palette.danger.fill),
-                    tint = Color(palette.danger.ink),
-                )
-            }
-            Text(
-                text = "Scegli una copia per vedere l’anteprima.",
-                fontSize = 12.sp,
-                color = TextSecondary,
-                lineHeight = 18.sp,
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                history.forEachIndexed { index, copy ->
-                    CloudButton(
-                        label = "${if (index == 0) "Ultima · " else ""}${formatBackupTime(copy.modifiedTime)}",
-                        icon = "database-backup",
-                        onClick = {
-                            val token = historyToken
-                            val owner = historyOwner
-                            finish {
-                                history = emptyList()
-                                historyToken = null
-                                if (token != null && owner != null) {
-                                    prepareRestore("Google Drive · ${formatBackupTime(copy.modifiedTime)}", owner) {
-                                        GoogleDriveRemote.download(token, copy.id)
-                                    }
-                                }
-                            }
-                        },
-                        enabled = enabled,
-                        secondary = true,
-                    )
-                }
-            }
-            CloudButton(
-                label = "Chiudi",
-                icon = "x",
-                onClick = {
-                    finish {
-                        history = emptyList()
-                        historyToken = null
                     }
-                },
-                secondary = true,
-            )
-        }
+                }
+            },
+        )
     }
     if (localHistory.isNotEmpty()) {
-        TurniSafeBottomDialog(
+        BackupHistoryDialog(
+            items = localHistory,
+            icon = "folder-open",
+            title = "Copie sul dispositivo",
+            enabled = enabled,
+            itemLabel = { index, copy ->
+                val copyLabel = formatBackupInstant(copy.lastModified()) ?: "Copia locale"
+                "${if (index == 0) "Ultima · " else ""}$copyLabel"
+            },
             onClose = { localHistory = emptyList() },
-            scrollContent = false,
-        ) { finish ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                NeutralIconBadge(
-                    icon = "folder-open",
-                    size = 40.dp,
-                    cornerRadius = 12.dp,
-                    iconSize = 19.dp,
-                    fill = ObsidianPrimaryContainer,
-                    tint = BrandInk,
-                )
-                Text(
-                    text = "Copie sul dispositivo",
-                    modifier = Modifier.weight(1f),
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    lineHeight = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                TonalIconButton(
-                    icon = "x",
-                    contentDescription = "Chiudi",
-                    onClick = { finish { localHistory = emptyList() } },
-                    size = 36.dp,
-                    cornerRadius = 12.dp,
-                    fill = Color(palette.danger.fill),
-                    tint = Color(palette.danger.ink),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                localHistory.forEachIndexed { index, copy ->
-                    val copyLabel = formatBackupInstant(copy.lastModified()) ?: "Copia locale"
-                    CloudButton(
-                        label = "${if (index == 0) "Ultima · " else ""}$copyLabel",
-                        icon = "database-backup",
-                        onClick = {
-                            finish {
-                                localHistory = emptyList()
-                                prepareRestore("Copia locale · $copyLabel") {
-                                    check(copy.length() in 1..16L * 1024 * 1024) { "Copia locale non valida." }
-                                    copy.readText(Charsets.UTF_8)
-                                }
-                            }
-                        },
-                        enabled = enabled,
-                        secondary = true,
-                    )
+            onSelect = { copy, finish ->
+                val copyLabel = formatBackupInstant(copy.lastModified()) ?: "Copia locale"
+                finish {
+                    localHistory = emptyList()
+                    prepareRestore("Copia locale · $copyLabel") {
+                        check(copy.length() in 1..16L * 1024 * 1024) { "Copia locale non valida." }
+                        copy.readText(Charsets.UTF_8)
+                    }
                 }
-            }
-            CloudButton(
-                label = "Chiudi",
-                icon = "x",
-                onClick = { finish { localHistory = emptyList() } },
-                secondary = true,
-            )
-        }
+            },
+        )
     }
     preview?.let { candidate ->
         TurniSafeBottomDialog(onClose = { preview = null }) { finish ->
@@ -997,6 +887,169 @@ private fun BackupStatusPill(
         )
     }
 }
+private const val COMPACT_BACKUP_LIST_LIMIT = 3
+
+/** Bottom dialog showing the 3 most recent backups first, with optional inline expansion for older copies. */
+@Composable
+private fun <T> BackupHistoryDialog(
+    items: List<T>,
+    icon: String,
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean,
+    itemLabel: (index: Int, item: T) -> String,
+    onClose: () -> Unit,
+    onSelect: (item: T, finish: (() -> Unit) -> Unit) -> Unit,
+) {
+    val palette = currentTurniPalette
+    var showAll by remember(items) { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(showAll) {
+        if (!showAll) {
+            scrollState.animateScrollTo(0)
+        }
+    }
+    val hasMore = items.size > COMPACT_BACKUP_LIST_LIMIT
+    val recentItems = remember(items) { items.take(COMPACT_BACKUP_LIST_LIMIT) }
+    val olderItems = remember(items) { items.drop(COMPACT_BACKUP_LIST_LIMIT) }
+    val closeDialog: ((() -> Unit) -> Unit) -> Unit = { finish ->
+        finish {
+            showAll = false
+            onClose()
+        }
+    }
+
+    TurniSafeBottomDialog(
+        onClose = {
+            showAll = false
+            onClose()
+        },
+        scrollContent = false,
+    ) { finish ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            NeutralIconBadge(
+                icon = icon,
+                size = 40.dp,
+                cornerRadius = 12.dp,
+                iconSize = 19.dp,
+                fill = ObsidianPrimaryContainer,
+                tint = BrandInk,
+            )
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                color = TextPrimary,
+                fontSize = 18.sp,
+                lineHeight = 23.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            TonalIconButton(
+                icon = "x",
+                contentDescription = "Chiudi",
+                onClick = { closeDialog(finish) },
+                size = 36.dp,
+                cornerRadius = 12.dp,
+                fill = Color(palette.danger.fill),
+                tint = Color(palette.danger.ink),
+            )
+        }
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = TextSecondary,
+                lineHeight = 18.sp,
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            recentItems.forEachIndexed { index, copy ->
+                CloudButton(
+                    label = itemLabel(index, copy),
+                    icon = "database-backup",
+                    onClick = { onSelect(copy, finish) },
+                    enabled = enabled,
+                    secondary = true,
+                )
+            }
+            if (hasMore) {
+                AnimatedVisibility(
+                    visible = showAll,
+                    enter = expandVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(160)),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        olderItems.forEachIndexed { offset, copy ->
+                            CloudButton(
+                                label = itemLabel(COMPACT_BACKUP_LIST_LIMIT + offset, copy),
+                                icon = "database-backup",
+                                onClick = { onSelect(copy, finish) },
+                                enabled = enabled,
+                                secondary = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (hasMore) {
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (showAll) 180f else 0f,
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                label = "backupListChevron",
+            )
+            Surface(
+                shape = RoundedCornerShape(15.dp),
+                color = ObsidianPrimaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .bouncyClickable { showAll = !showAll },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = if (showAll) "Mostra solo gli ultimi 3" else "Tutti i backup (${items.size})",
+                        color = BrandInk,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    SiteIcon(
+                        name = "chevron-down",
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(chevronRotation),
+                        tint = BrandInk,
+                    )
+                }
+            }
+        }
+        CloudButton(
+            label = "Chiudi",
+            icon = "x",
+            onClick = { closeDialog(finish) },
+            secondary = true,
+        )
+    }
+}
+
 private fun readBackupDocument(context:android.content.Context,uri:Uri):String{
     val input=context.contentResolver.openInputStream(uri)?:error("File non accessibile.")
     return input.use{stream->val output=java.io.ByteArrayOutputStream();val bytes=ByteArray(8192)
