@@ -189,20 +189,23 @@ internal fun calendarCycleMarkerLayout(
     cycleMarkerOnLeft: Boolean,
     digitCount: Int,
 ): CalendarCycleMarkerLayout {
-    val widthDp = if (digitCount > 1) 12.5f else 10f
-    val heightDp = 11.5f
-    val edgeInsetDp = 4.8f + widthDp * 0.5f
+    val widthDp = if (digitCount > 1) 11.5f else 9.2f
+    val heightDp = 10.5f
+    val halfWidth = widthDp * 0.5f
+    val halfCell = cellWidthDp * 0.5f
+    val maxOffsetFromCenter = (halfCell - halfWidth - 3.4f).coerceAtLeast(13.5f)
+    val offsetFromCenter = minOf(16.5f, maxOffsetFromCenter)
     val centerXDp = if (cycleMarkerOnLeft) {
-        edgeInsetDp
+        halfCell - offsetFromCenter
     } else {
-        (cellWidthDp - edgeInsetDp).coerceAtLeast(cellWidthDp * 0.66f)
+        halfCell + offsetFromCenter
     }
     return CalendarCycleMarkerLayout(
         centerXDp = centerXDp,
         centerYDp = 13f,
         widthDp = widthDp,
         heightDp = heightDp,
-        cornerRadiusDp = 4.5f,
+        cornerRadiusDp = 3.8f,
     )
 }
 
@@ -655,12 +658,8 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     hasBell = item.onCall || previousBells.contains(date),
                     hasCycleMarker = cycle != null,
                 )
-                // Keep distinct lanes for the date, M3 Expressive rotation pill, and on-call bell without pushing the bell down.
-                val dateCenter=when {
-                    cycle!=null && !bellLayout.cycleMarkerOnLeft -> center-dp(3.5f)
-                    cycle!=null && bellLayout.cycleMarkerOnLeft -> center+dp(1f)
-                    else -> center
-                }
+                // Keep the day number strictly centered in every mode; the compact Expressive cycle pill sits clear at the edge.
+                val dateCenter=center
                 val erasingAnchor=periodAnchor&&brush=="eraser"
                 val bellAnchorCue=periodAnchor&&brush=="bell"
                 val eraseCueFill=Color(palette.danger.fill)
@@ -675,9 +674,9 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 val annotationBackdrop=cellFill
                 if(chosen){
                     // Material 3 Expressive focus frame: sits cleanly inside the rounded cell perimeter
-                    // with generous clearance around the date row, holiday border, and cycle `1` pill.
-                    val focusInset=inset+dp(0.9f)
-                    val focusRadius=dp(9.1f)
+                    // with generous clearance around the centered date, holiday border, and cycle `1` pill.
+                    val focusInset=inset+dp(0.65f)
+                    val focusRadius=dp(9.35f)
                     val isAnchorStroke=(periodAnchor || (editing && mode==CalendarEditMode.ROTATION && date==anchor))
                     val strokeAlpha=if(isAnchorStroke) (.45f + .55f * anchorReveal.value) else 1f
                     val focusInk=when{
@@ -687,7 +686,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     }.copy(alpha=strokeAlpha)
                     drawRoundRect(focusInk,Offset(x+focusInset,y+focusInset),
                         Size(cellWidth-focusInset*2,cellHeight-focusInset*2),CornerRadius(focusRadius),
-                        style=Stroke(dp(if(erasingAnchor)1.25f else 1.55f)))
+                        style=Stroke(dp(if(erasingAnchor)1.25f else 1.45f)))
                 }
                 if(today&&!periodAnchor)drawRoundRect(brand,Offset(dateCenter-dp(10f),y+dp(3f)),Size(dp(20f),dp(20f)),CornerRadius(dp(5f)))
                 if(periodAnchor){
@@ -788,10 +787,10 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                         drawRoundRect(brandInk.copy(alpha=.35f*pillReveal),pillTopLeft,Size(pillW,pillH),pillCorner,style=Stroke(dp(.65f)))
                     }
                     // Fit long-running cycles cleanly inside the Expressive pill without touching the frame.
-                    paint.textSize=dp(7.8f)*fontScale
-                    val fit=(dp(cycleLayout.widthDp-3.2f)/paint.measureText(digits)).coerceAtMost(1f)
+                    paint.textSize=dp(7.4f)*fontScale
+                    val fit=(dp(cycleLayout.widthDp-2.6f)/paint.measureText(digits)).coerceAtMost(1f)
                     val numColor=(if(number==1)onBrand else readableIndicator(cellFill,brandInk)).copy(alpha=pillReveal)
-                    label(digits,markerX,markerY,7.8f*fit,numColor,true,optical=true)
+                    label(digits,markerX,markerY,7.4f*fit,numColor,true,maxWidth=cycleLayout.widthDp-2.6f,optical=true)
                 }
                 val bellAlpha=bellWeight
                 if(bellAlpha>0){

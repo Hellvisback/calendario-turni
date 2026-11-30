@@ -119,15 +119,17 @@ class CalendarEditInteractionTest {
     }
 
     @Test fun cycleMarkerPillClearsSelectionStrokeAndDateRowOnNarrowCells() {
-        val cellWidthDp = 46.85f
-        val rightPill = calendarCycleMarkerLayout(cellWidthDp, cycleMarkerOnLeft = false, digitCount = 1)
-        assertTrue(rightPill.centerYDp - rightPill.heightDp / 2f >= 7.0f)
-        assertTrue(rightPill.centerXDp + rightPill.widthDp / 2f <= cellWidthDp - 4.5f)
-        assertTrue(rightPill.centerXDp - rightPill.widthDp / 2f >= cellWidthDp * 0.5f + 5.0f)
+        for (cellWidthDp in listOf(46.85f, 54.3f)) {
+            val center = cellWidthDp * 0.5f
+            val rightPill = calendarCycleMarkerLayout(cellWidthDp, cycleMarkerOnLeft = false, digitCount = 1)
+            assertTrue(rightPill.centerYDp - rightPill.heightDp / 2f >= 7.5f)
+            assertTrue(rightPill.centerXDp + rightPill.widthDp / 2f <= cellWidthDp - 3.2f)
+            assertTrue(rightPill.centerXDp - rightPill.widthDp / 2f >= center + 10.0f)
 
-        val leftPill = calendarCycleMarkerLayout(cellWidthDp, cycleMarkerOnLeft = true, digitCount = 1)
-        assertTrue(leftPill.centerYDp - leftPill.heightDp / 2f >= 7.0f)
-        assertTrue(leftPill.centerXDp - leftPill.widthDp / 2f >= 4.5f)
-        assertTrue(leftPill.centerXDp + leftPill.widthDp / 2f <= cellWidthDp * 0.5f - 7.5f)
+            val leftPill = calendarCycleMarkerLayout(cellWidthDp, cycleMarkerOnLeft = true, digitCount = 1)
+            assertTrue(leftPill.centerYDp - leftPill.heightDp / 2f >= 7.5f)
+            assertTrue(leftPill.centerXDp - leftPill.widthDp / 2f >= 3.2f)
+            assertTrue(leftPill.centerXDp + leftPill.widthDp / 2f <= center - 10.0f)
+        }
     }
 }

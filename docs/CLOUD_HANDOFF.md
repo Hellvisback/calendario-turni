@@ -6,6 +6,10 @@ L'utente richiede che dopo ogni modifica dell'app venga pubblicato un APK scaric
 
 Aggiornato il 30 novembre 2026. Questo documento è il punto di ingresso del progetto; prevale sulle vecchie intestazioni e sulle indicazioni di percorso nei documenti storici.
 
+## Centratura fissa del giorno in Rotazione beta.42
+
+La beta.42 personale (87) mantiene `dateCenter = center` fisso al centro della cella anche quando è mostrato il badge di ripetizione ciclo (`1`, `2`, ...) in modalità `Rotazioni`, riposizionando in modo simmetrico la pillola M3 Expressive tramite `calendarCycleMarkerLayout` così da garantire luce netta sia dalla data/`Oggi`/`Festa` sia dal bordo concentrico di selezione su entrambe le schermate (`CalendarScreen.kt` e `CalendarPractice.kt`). [Verifica Android e dettagli](VERIFICA_v1.8.0-beta.42.md).
+
 ## Campiture su settimana, frame M3 Expressive / pillole ciclo e onda rotazione multi-turno beta.41
 
 La beta.41 personale (86) estende le campiture diagonali della modalità modifica senza cuciture anche sopra l'intestazione dei giorni della settimana (`drawCalendarEditHatch` in `NativeMonthCanvas.kt`, `CalendarScreen.kt` e `CalendarPractice.kt`), ridisegna in stile Material 3 Expressive il riquadro di selezione/ancoraggio e i badge di ripetizione rotazione `1`/`2/...` (`calendarCycleMarkerLayout`) eliminando qualsiasi compenetrazione tra numero e bordo su celle strette, ed estende l'effetto onda colorata a tutti i turni inseriti dalla rotazione con ciascun giorno colorato del proprio turno in cascata (`CalendarPaintRequest.perDateDefinitions` e `calendarPaintCellReveal`) sia nel calendario principale sia nella prova iniziale. [Verifica Android e dettagli](VERIFICA_v1.8.0-beta.41.md).
