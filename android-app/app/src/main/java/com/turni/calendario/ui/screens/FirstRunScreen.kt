@@ -21,9 +21,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -41,12 +44,34 @@ import com.turni.calendario.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/** Entry point routing between the new dynamic onboarding trial and the preserved classic flow. */
+@Composable
+fun FirstRunScreen() {
+    val context = LocalContext.current
+    Crossfade(
+        targetState = FirstRunStore.style,
+        animationSpec = tween(260),
+        label = "firstRunStyleSwitch",
+    ) { style ->
+        when (style) {
+            FirstRunStyle.DYNAMIC -> DynamicFirstRunScreen(
+                onSwitchToClassic = { FirstRunStore.setStyle(context, FirstRunStyle.CLASSIC) },
+            )
+            FirstRunStyle.CLASSIC -> ClassicFirstRunScreen(
+                onSwitchToDynamic = { FirstRunStore.setStyle(context, FirstRunStyle.DYNAMIC) },
+            )
+        }
+    }
+}
 
 /** Optional full editors share the same controls and persistence as Settings. */
 @Composable
-fun FirstRunScreen() {
+internal fun ClassicFirstRunScreen(onSwitchToDynamic: () -> Unit = {}) {
     val context=LocalContext.current
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
@@ -112,6 +137,19 @@ fun FirstRunScreen() {
                         Text("TurniSync",fontSize=18.sp,fontWeight=FontWeight.Bold,color=TextPrimary,modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis)
                         Spacer(Modifier.width(8.dp))
                         if(step>0)Text("$step / $lastStep",fontSize=12.sp,color=TextSecondary,maxLines=1,softWrap=false)
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(ObsidianPrimarySubtle)
+                                .bouncyClickable(!finishing) { onSwitchToDynamic() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SiteIcon("swap", null, Modifier.size(12.dp), BrandInk)
+                            Text("Dinamica", color = BrandInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
                     }
                     if(step>0)Row(Modifier.fillMaxWidth().padding(top=10.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                         repeat(lastStep) { index -> val color by animateColorAsState(if(index<step)ObsidianPrimary else ObsidianSurfaceContainer,spring(stiffness=350f))
@@ -342,11 +380,42 @@ fun FirstRunScreen() {
         }
     }
 }
-@Composable private fun SetupLink(id:String,icon:String,title:String,description:String,onOpen:(String)->Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianSurface).bouncyClickable {onOpen(id)}.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        SiteIcon(icon,null,Modifier.size(22.dp),BrandInk)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){Text(title,color=TextPrimary,fontSize=14.sp,fontWeight=FontWeight.SemiBold);Text(description,color=TextSecondary,fontSize=12.sp,lineHeight=17.sp)}
-        SiteIcon("chevron-right",null,Modifier.size(16.dp),TextSecondary)
+@Composable private fun SetupLink(
+    id:String,
+    icon:String,
+    title:String,
+    description:String,
+    entranceDelayMs:Long = -1L,
+    onOpen:(String)->Unit,
+) {
+    val iconMotion = rememberIconMotion()
+    val chevMotion = rememberIconMotion()
+    LaunchedEffect(entranceDelayMs) {
+        if (entranceDelayMs >= 0L) {
+            if (entranceDelayMs > 0L) delay(entranceDelayMs)
+            iconMotion.trigger(560)
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(ObsidianSurface)
+            .dynamicPressClickable(pressScale = 0.965f) {
+                iconMotion.trigger(560)
+                chevMotion.trigger(440)
+                onOpen(id)
+            }
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SiteIconMotion(icon, null, Modifier.size(22.dp), BrandInk, iconMotion.progress)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        SiteIconMotion("chevron-right", null, Modifier.size(16.dp), TextSecondary, chevMotion.progress)
     }
 }
 @Composable private fun SetupPreview(compact:Boolean=false) {
@@ -417,7 +486,12 @@ fun FirstRunScreen() {
 }
 
 private data class SetupOptionItem(val id:String,val icon:String,val title:String,val description:String)
-@Composable private fun SetupOptions(localBackupInfo:String?,driveAutoEnabled:Boolean,onOpen:(String)->Unit) {
+@Composable internal fun SetupOptions(
+    localBackupInfo:String?,
+    driveAutoEnabled:Boolean,
+    entranceTriggerKey:Int = 0,
+    onOpen:(String)->Unit,
+) {
     val prefs=ShiftRepository.appPreferences
     val holidayStatus=if(!prefs.showHolidays)"Disattivate nel calendario" else "${ShiftRepository.enabledHolidayIds.size} attive · Nazionali, Patroni e CCNL"
     val tagCount=ShiftRepository.activeDayTags.size
@@ -435,30 +509,133 @@ private data class SetupOptionItem(val id:String,val icon:String,val title:Strin
     }
     val googleCalStatus=if(account!=null)"Account collegato · esporta su un calendario" else "Facoltativo · copia i turni sul tuo calendario"
     val groups=listOf(
-        "Calendario e statistiche" to listOf(
+        Triple("Calendario e statistiche","calendar",listOf(
             SetupOptionItem("holidays","calendar-heart","Festività",holidayStatus),
             SetupOptionItem("labels","tag","Etichette dei giorni",labelsStatus),
             SetupOptionItem("rules","chart-no-axes-combined","Conteggio statistiche",rulesStatus)
-        ),
-        "Reperibilità e sveglie" to listOf(
+        )),
+        Triple("Reperibilità e sveglie","bell",listOf(
             SetupOptionItem("oncall","bell-ring","Reperibilità",onCallStatus),
             SetupOptionItem("alarms","alarm-clock","Sveglie dei turni",alarmsStatus)
-        ),
-        "Backup e sincronizzazione" to listOf(
+        )),
+        Triple("Backup e sincronizzazione","database-backup",listOf(
             SetupOptionItem("backup","database-backup","Backup e ripristino",backupStatus),
             SetupOptionItem("google","calendar-sync","Google Calendar",googleCalStatus)
-        )
+        ))
     )
-    groups.forEach { group ->
-        var expanded by rememberSaveable(group.first) {mutableStateOf(false)}
-        val chevronAngle by animateFloatAsState(if(expanded)180f else 0f,spring(.8f,380f))
-        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ObsidianSurfaceContainer).semantics {stateDescription=if(expanded)"Aperto" else "Chiuso"}.bouncyClickable {expanded=!expanded}.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text(group.first,color=TextPrimary,fontSize=14.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
-                SiteIcon("chevron-down",null,Modifier.size(18.dp).rotate(chevronAngle),BrandInk)
+    groups.forEachIndexed { idx, (groupTitle, groupIcon, rows) ->
+        SetupOptionGroup(
+            groupTitle = groupTitle,
+            groupIcon = groupIcon,
+            rows = rows,
+            entranceDelayMs = if (entranceTriggerKey > 0) idx * 110L else -1L,
+            entranceTriggerKey = entranceTriggerKey,
+            onOpen = onOpen,
+        )
+    }
+}
+
+@Composable
+private fun SetupOptionGroup(
+    groupTitle: String,
+    groupIcon: String,
+    rows: List<SetupOptionItem>,
+    entranceDelayMs: Long,
+    entranceTriggerKey: Int,
+    onOpen: (String) -> Unit,
+) {
+    var expanded by rememberSaveable(groupTitle) { mutableStateOf(false) }
+    val reveal = remember { Animatable(if (expanded) 1f else 0f) }
+    var mounted by remember { mutableStateOf(expanded) }
+    val groupIconMotion = rememberIconMotion()
+
+    LaunchedEffect(entranceTriggerKey) {
+        if (entranceTriggerKey > 0 && entranceDelayMs >= 0L) {
+            if (entranceDelayMs > 0L) delay(entranceDelayMs)
+            groupIconMotion.trigger(580)
+        }
+    }
+
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            mounted = true
+            reveal.animateTo(1f, tween(230, easing = FastOutSlowInEasing))
+        } else {
+            reveal.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+            mounted = false
+        }
+    }
+
+    // Isolated RenderNode + zero-FBO drawer layout: smooth monotonic 100% -> 0px collapse with
+    // zero post-exit drop, zero offscreen FBO stall, and zero 60fps recomposition!
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(ObsidianSurfaceContainer)
+                .semantics { stateDescription = if (expanded) "Aperto" else "Chiuso" }
+                .dynamicPressClickable(pressScale = 0.975f) {
+                    groupIconMotion.trigger(580)
+                    expanded = !expanded
+                }
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(ObsidianPrimarySubtle),
+                contentAlignment = Alignment.Center,
+            ) {
+                SiteIconMotion(groupIcon, null, Modifier.size(15.dp), BrandInk, groupIconMotion.progress)
             }
-            AnimatedVisibility(expanded,enter=expandVertically(spring(.9f,400f))+fadeIn(),exit=shrinkVertically(spring(.95f,400f))+fadeOut()) {
-                Column(verticalArrangement=Arrangement.spacedBy(8.dp)){group.second.forEach {row->SetupLink(row.id,row.icon,row.title,row.description,onOpen)}}
+            Text(groupTitle, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            SiteIcon(
+                name = "chevron-down",
+                contentDescription = null,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = 180f * reveal.value },
+                tint = BrandInk,
+            )
+        }
+        if (mounted) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val visibleHeight = (placeable.height * reveal.value).roundToInt().coerceIn(0, placeable.height)
+                        layout(placeable.width, visibleHeight) {
+                            // Glide cleanly out from / back underneath the header with exact 0px finish!
+                            placeable.placeRelative(0, visibleHeight - placeable.height)
+                        }
+                    },
+            ) {
+                // Static-sized inner RenderNode: recorded ONCE and clipped/translated by GPU on every frame!
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {}
+                        .padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rows.forEachIndexed { rowIdx, row ->
+                        SetupLink(
+                            id = row.id,
+                            icon = row.icon,
+                            title = row.title,
+                            description = row.description,
+                            // Play child icon ripple right after the 230ms drawer settles -> 0 Canvas contention during layout!
+                            entranceDelayMs = 235L + rowIdx * 75L,
+                            onOpen = onOpen,
+                        )
+                    }
+                }
             }
         }
     }

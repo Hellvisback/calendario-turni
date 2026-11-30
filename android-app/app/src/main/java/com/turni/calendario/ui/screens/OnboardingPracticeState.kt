@@ -13,7 +13,9 @@ internal data class CalendarPracticeState(
     val bells: Set<Int> = emptySet(),
     val notes: Set<Int> = emptySet(),
     val overtime: Set<Int> = emptySet(),
-    val travel: Set<Int> = emptySet()
+    val travel: Set<Int> = emptySet(),
+    val tags: Set<Int> = emptySet(),
+    val holidays: Set<Int> = emptySet()
 )
 
 internal enum class PracticeTargetAction {
@@ -46,6 +48,40 @@ internal fun initialCalendarPractice(modelIds: List<String>): CalendarPracticeSt
     return CalendarPracticeState(
         days = pattern.map { listOf(modelIds[it % modelIds.size]) },
         bells = setOf(9), notes = setOf(2), overtime = setOf(7)
+    )
+}
+
+/**
+ * Date-anchored rehearsal state matching `PinnedRealTurniSyncStage` 1:1 across Chapters 1 -> 3:
+ * preserves every shift, `+1h`, `TR`, `+1h | TR`, on-call bell, `• •` multi-shift overflow,
+ * note, tag, and holiday frame with zero information loss when entering Chapter 3 or Edit Mode.
+ */
+internal fun initialCalendarPracticeForStage(
+    modelIds: List<String>,
+    dates: List<LocalDate>,
+    today: LocalDate,
+): CalendarPracticeState {
+    require(modelIds.isNotEmpty())
+    require(dates.size == 14)
+    val indices = computeStageCellIndices(dates, today)
+    val extraDotFirst = modelIds[0]
+    val extraDotSecond = modelIds[2 % modelIds.size]
+    val days = List(14) { idx ->
+        val primaryId = modelIds[stageDemoPatternIndexForDate(dates[idx], today) % modelIds.size]
+        if (idx == indices.extraDotsIndex) {
+            listOf(primaryId, extraDotFirst, extraDotSecond)
+        } else {
+            listOf(primaryId)
+        }
+    }
+    return CalendarPracticeState(
+        days = days,
+        bells = setOf(indices.bellIndex),
+        notes = setOf(indices.noteIndex),
+        overtime = setOf(indices.overtimeIndex, indices.overtimeTravelIndex),
+        travel = setOf(indices.travelIndex, indices.overtimeTravelIndex),
+        tags = setOf(indices.tagIndex),
+        holidays = setOf(indices.holidayIndex),
     )
 }
 

@@ -213,4 +213,42 @@ class OnboardingPracticeTest {
         assertFalse(9 in erasedRange.bells)
         assertEquals(thirdAdded.days[4], erasedRange.days[4])
     }
+
+    @Test fun stageSynchronizedPracticePreservesEveryDetailAcrossWeekdaysAndEditActions() {
+        val ids = listOf("starter-morning", "starter-afternoon", "starter-night", "starter-rest", "starter-vacation")
+        val baseMonday = LocalDate.of(2026, 11, 23)
+        for (weekStartMonday in listOf(true, false)) {
+            for (offset in 0L..6L) {
+                val today = baseMonday.plusDays(offset)
+                val dates = calendarPracticeDates(today, weekStartMonday)
+                val expected = computeStageCellIndices(dates, today)
+                val state = initialCalendarPracticeForStage(ids, dates, today)
+
+                assertEquals(14, state.days.size)
+                for (i in 0 until 14) {
+                    val expectedPrimary = ids[stageDemoPatternIndexForDate(dates[i], today) % ids.size]
+                    assertEquals("Primary shift at cell $i must match stage calendar", expectedPrimary, state.days[i].first())
+                    if (i == expected.extraDotsIndex) {
+                        assertEquals("Extra-dots cell must contain 3 shifts for • • pill", 3, state.days[i].size)
+                    } else {
+                        assertEquals(1, state.days[i].size)
+                    }
+                }
+                assertEquals(setOf(expected.bellIndex), state.bells)
+                assertEquals(setOf(expected.noteIndex), state.notes)
+                assertEquals(setOf(expected.tagIndex), state.tags)
+                assertEquals(setOf(expected.holidayIndex), state.holidays)
+                assertEquals(setOf(expected.overtimeIndex, expected.overtimeTravelIndex), state.overtime)
+                assertEquals(setOf(expected.travelIndex, expected.overtimeTravelIndex), state.travel)
+
+                // Replacing a shift or erasing preserves day-level notes, tags, and holidays
+                val erased = applyCalendarPractice(state, expected.overtimeIndex, expected.overtimeIndex, "", CalendarEditMode.REPLACE, true, emptyList())
+                assertTrue(erased.days[expected.overtimeIndex].isEmpty())
+                assertFalse(expected.overtimeIndex in erased.overtime)
+                assertEquals(state.notes, erased.notes)
+                assertEquals(state.tags, erased.tags)
+                assertEquals(state.holidays, erased.holidays)
+            }
+        }
+    }
 }

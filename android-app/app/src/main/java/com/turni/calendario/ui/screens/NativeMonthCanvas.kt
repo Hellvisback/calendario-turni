@@ -96,6 +96,59 @@ internal fun rotationCycleNumber(anchor:LocalDate?,date:LocalDate,cycleLength:In
     return if(offset%cycleLength==0L)(offset/cycleLength+1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()else null
 }
 
+internal data class CalendarBellLayout(
+    val sizeDp: Float,
+    val offsetFromCenterXDp: Float,
+    val centerYDp: Float,
+    val cycleMarkerOnLeft: Boolean,
+)
+
+/** Keep the on-call bell anchored on its date row (`13dp`) across Normal, Replace, Add, Rotation, Bell & Eraser modes. */
+internal fun calendarBellLayout(
+    periodAnchor: Boolean,
+    hasBell: Boolean,
+    hasCycleMarker: Boolean,
+): CalendarBellLayout = CalendarBellLayout(
+    sizeDp = if (periodAnchor) 7.5f else 10f,
+    offsetFromCenterXDp = if (periodAnchor) 16f else 18f,
+    centerYDp = if (periodAnchor) 20.5f else 13f,
+    cycleMarkerOnLeft = hasCycleMarker && hasBell && !periodAnchor,
+)
+
+internal data class CalendarNoteLayout(
+    val sizeDp: Float,
+    val offsetFromCenterXDp: Float,
+    val centerYDp: Float,
+)
+
+/** Keep the note/tag icon clear of both range arrows, bottom-row warning icons, and top-left rotation cycle badges. */
+internal fun calendarNoteLayout(
+    periodAnchor: Boolean,
+    cellAlertOnBottomRow: Boolean,
+    cycleMarkerOnLeft: Boolean,
+): CalendarNoteLayout {
+    val compactNote = periodAnchor || cellAlertOnBottomRow || cycleMarkerOnLeft
+    return CalendarNoteLayout(
+        sizeDp = if (periodAnchor) 7.5f else if (compactNote) 8f else 10f,
+        offsetFromCenterXDp = if (periodAnchor) 16f else 18f,
+        centerYDp = if (periodAnchor) 20.5f else if (compactNote) 19.5f else 13f,
+    )
+}
+
+/**
+ * Clamp date-row side icons (bell on right, note/tag on left) so they stay at least `2.5dp`
+ * inside the cell edge on compact 360dp screens (preventing edge/focus-ring collisions) while
+ * keeping the classic `18dp` offset on wider displays.
+ */
+internal fun calendarDateRowSideIconOffsetDp(
+    cellWidthDp: Float,
+    iconSizeDp: Float,
+    preferredOffsetDp: Float,
+): Float {
+    val maxInsideEdge = (cellWidthDp * 0.5f - iconSizeDp * 0.5f - 2.5f).coerceAtLeast(14f)
+    return minOf(preferredOffsetDp, maxInsideEdge)
+}
+
 internal fun calendarNeedsSelectiveEraser(shiftCount:Int):Boolean = shiftCount>1
 
 
@@ -158,7 +211,7 @@ internal fun calendarShiftLayout(availableHeight: Float, shiftCount: Int, fontSc
 internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolean,mode:CalendarEditMode,
     brush:String,rotationId:String,anchor:LocalDate?,rangeEnd:LocalDate?,modifier:Modifier,
     paintRequest:CalendarPaintRequest?=null,editSession:Long=0L,editProgress:State<Float>,animate:Boolean=true,onPaintConsumed:(Long)->Unit={},onClick:(LocalDate)->Unit,onPreview:(LocalDate)->Unit,longPressEnabled:Boolean=true,onLongClick:((LocalDate)->Unit)?=null,
-    previewData:CalendarGridPreview?=null,editingBottomInset:Dp=136.dp) {
+    previewData:CalendarGridPreview?=null,editingBottomInset:Dp=136.dp,hatchAnimatedSweep:Boolean=false,keepExtrasInEditMode:Boolean=false) {
     val days=previewData?.days ?: remember(month,ShiftRepository.appPreferences.weekStartMonday){getMonthGridDays(month,ShiftRepository.appPreferences.weekStartMonday)}
     val defs by if(previewData!=null)rememberUpdatedState(previewData.definitions.associateBy{it.id})
         else remember{derivedStateOf{ShiftRepository.shiftDefinitions.associateBy{it.id}}}
@@ -204,8 +257,8 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
         PaintedDay(day,shifts,previewId!=null,onCall,original,holidayName,calendarHasNotes(extra.notes,actual),extra.tagIds.isNotEmpty())
     }}}
     val settledEditProgress=rememberUpdatedState(if(editing)1f else 0f)
-    // Offscreen pages keep settled geometry; only the visible page redraws on each motion frame.
-    val editReveal by if(animate)editProgress else settledEditProgress
+    // Offscreen pages keep settled geometry; read state strictly inside draw/graphicsLayer phases (zero 60fps recompositions).
+    val editRevealState=if(animate)editProgress else settledEditProgress
     val dark=TurniThemeState.dark;val surface=CalendarSurface;val text=TextPrimary;val muted=TextMuted;val brand=ObsidianPrimary
     val weekend=CalendarWeekend
     val todayFill=CalendarToday
@@ -296,6 +349,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
     var viewportHeight by remember{mutableStateOf(1f)}
     Box(modifier.clipToBounds().onSizeChanged{viewportHeight=it.height.toFloat()}) {
         Canvas(Modifier.fillMaxSize()) {
+            val editReveal=editRevealState.value
             val cellWidth=size.width/7
             val gridHeight=(size.height-editingBottomInset.toPx()*editReveal).coerceAtLeast(1f)
             val totalRows=(days.size/7).coerceAtLeast(1)
@@ -367,7 +421,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 val old = fromExtras[shift.id] ?: CalendarExtraState(0f, 0f, false)
                 val target = toExtras[shift.id] ?: CalendarExtraState(shift.overtimeHours, shift.permissionHours, shift.isTrasferta)
                 val t = extrasReveal.value
-                val scale = 1f - editReveal
+                val scale = if (keepExtrasInEditMode) 1f else (1f - editReveal)
                 return ExtraWeights(
                     overtime = ((if (old.overtime > 0f) 1f else 0f) * (1f - t) + (if (target.overtime > 0f) 1f else 0f) * t) * scale,
                     permission = ((if (old.permission > 0f) 1f else 0f) * (1f - t) + (if (target.permission > 0f) 1f else 0f) * t) * scale,
@@ -438,11 +492,45 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
             }
             // One uninterrupted hatch lies above the backgrounds and below all labels/chips.
             if (editReveal > 0f) {
-                var start = -gridHeight
-                while (start < size.width) {
-                    drawLine((if(dark)Color.White else Color.Black).copy(alpha=(if(dark).065f else .048f) * editReveal), Offset(start, gridHeight),
-                        Offset(start + gridHeight, 0f), dp(.6f))
-                    start += dp(16f)
+                val baseHatchAlpha = if (dark) .065f else .048f
+                val hatchBaseColor = if (dark) Color.White else Color.Black
+                val step = dp(16f)
+                if (hatchAnimatedSweep && editReveal < 0.999f) {
+                    val span = (size.width + gridHeight).coerceAtLeast(1f)
+                    val travelX = (1f - editReveal) * dp(88f)
+                    var start = -gridHeight
+                    while (start < size.width) {
+                        val norm = ((start + gridHeight) / span).coerceIn(0f, 1f)
+                        val lineDelay = norm * 0.48f
+                        val lineT = ((editReveal - lineDelay) / 0.52f).coerceIn(0f, 1f)
+                        if (lineT > 0.005f) {
+                            val eased = lineT * lineT * (3f - 2f * lineT)
+                            val sx = start + travelX * (1f - eased)
+                            val x1 = sx + gridHeight
+                            val y1 = 0f
+                            val x2 = sx + gridHeight * (1f - eased)
+                            val y2 = gridHeight * eased
+                            // Expressive cobalt-tinted sweep as diagonal hatch bars fly in from outside,
+                            // relaxing seamlessly into the exact authentic subtle hatch when settled.
+                            val sweepGlow = kotlin.math.sin(eased * Math.PI.toFloat())
+                            val stripeColor = lerp(hatchBaseColor, brand, sweepGlow * 0.72f)
+                            val stripeAlpha = (baseHatchAlpha * eased + (if (dark) 0.16f else 0.13f) * sweepGlow).coerceAtMost(0.28f)
+                            drawLine(
+                                color = stripeColor.copy(alpha = stripeAlpha),
+                                start = Offset(x1, y1),
+                                end = Offset(x2, y2),
+                                strokeWidth = dp(.6f + .95f * sweepGlow),
+                            )
+                        }
+                        start += step
+                    }
+                } else {
+                    var start = -gridHeight
+                    while (start < size.width) {
+                        drawLine(hatchBaseColor.copy(alpha = baseHatchAlpha * editReveal), Offset(start, gridHeight),
+                            Offset(start + gridHeight, 0f), dp(.6f))
+                        start += step
+                    }
                 }
             }
             data.forEachIndexed{index,item->
@@ -452,9 +540,14 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 val hasAnnotation=item.hasNotes||item.hasTags
                 val date=item.info.date;val today=date==todayDate;val chosen=date==selection||date==anchor
                 val cycle=if(editing&&mode==CalendarEditMode.ROTATION)rotationCycleNumber(anchor,date,rotation?.daySequence?.size?:0)else null
-                // Leave distinct lanes for the date, cycle badge and on-call bell.
-                val dateCenter=if(cycle!=null)center-dp(2f)else center
                 val periodAnchor=editing&&mode==CalendarEditMode.RANGE&&date==anchor
+                val bellLayout=calendarBellLayout(
+                    periodAnchor = periodAnchor,
+                    hasBell = item.onCall || previousBells.contains(date),
+                    hasCycleMarker = cycle != null,
+                )
+                // Leave distinct lanes for the date, cycle badge and on-call bell without ever pushing the bell down.
+                val dateCenter=if(cycle!=null && !bellLayout.cycleMarkerOnLeft)center-dp(2f)else center
                 val erasingAnchor=periodAnchor&&brush=="eraser"
                 val bellAnchorCue=periodAnchor&&brush=="bell"
                 val eraseCueFill=Color(palette.danger.fill)
@@ -559,8 +652,10 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     arrow(left+travel,1f);arrow(right-travel,-1f)
                 }
                 cycle?.let{number->
-                    // Five dp of inset keeps the complete badge inside the selection stroke.
-                    val markerX=x+cellWidth-dp(10f)
+                    // Five dp of inset keeps the complete badge inside the selection stroke;
+                    // if this exact cell has an on-call bell, place the cycle badge on the opposite side
+                    // so the bell stays rock-solid on its date row.
+                    val markerX=if(bellLayout.cycleMarkerOnLeft) x+dp(10f) else x+cellWidth-dp(10f)
                     val markerY=y+dp(9f)
                     drawCircle(brand.copy(alpha=.20f),dp(5f),Offset(markerX,markerY))
                     val digits=number.toString()
@@ -571,10 +666,10 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 }
                 val bellAlpha=bellWeight
                 if(bellAlpha>0){
-                    val compactBell=periodAnchor||cycle!=null||(editing&&mode==CalendarEditMode.ROTATION)
-                    val bellSize=dp(if(periodAnchor)7.5f else if(compactBell)8f else 10f)
-                    val bx=center+dp(if(periodAnchor)16f else 18f)
-                    val by=y+dp(if(periodAnchor)20.5f else if(compactBell)19.5f else 13f)
+                    val bellSize=dp(bellLayout.sizeDp)
+                    val bellOffsetX=dp(calendarDateRowSideIconOffsetDp(cellWidth/px,bellLayout.sizeDp,bellLayout.offsetFromCenterXDp))
+                    val bx=center+bellOffsetX
+                    val by=y+dp(bellLayout.centerYDp)
                     val needsBellBacking=contrastRatio(annotationBackdrop,amber)<3.0f
                     if(needsBellBacking){
                         drawCircle(Color(palette.onCall.fill).copy(alpha=0.90f*bellAlpha),bellSize*0.72f,Offset(bx,by))
@@ -591,9 +686,14 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 val noteChanged=previousNotes.contains(date)!=hasAnnotation
                 val noteAlpha=if(noteChanged){if(hasAnnotation)noteProgress.value else 1f-noteProgress.value}else if(hasAnnotation)1f else 0f
                 if(noteAlpha>0f){
-                    val compactNote=periodAnchor||(cellAlert&&isBottomRow)
-                    val nx=center-dp(if(periodAnchor)16f else 18f);val ny=y+dp(if(periodAnchor)20.5f else if(compactNote)19.5f else 13f)
-                    val noteSize=dp(if(periodAnchor)7.5f else if(compactNote)8f else 10f)
+                    val noteLayout=calendarNoteLayout(
+                        periodAnchor = periodAnchor,
+                        cellAlertOnBottomRow = cellAlert && isBottomRow,
+                        cycleMarkerOnLeft = bellLayout.cycleMarkerOnLeft,
+                    )
+                    val noteOffsetX=dp(calendarDateRowSideIconOffsetDp(cellWidth/px,noteLayout.sizeDp,noteLayout.offsetFromCenterXDp))
+                    val nx=center-noteOffsetX;val ny=y+dp(noteLayout.centerYDp)
+                    val noteSize=dp(noteLayout.sizeDp)
                     val scale=noteSize/24f
                     drawContext.canvas.save();drawContext.canvas.translate(nx-noteSize/2,ny-noteSize/2);drawContext.canvas.scale(scale,scale)
                     drawPath(if(calendarAnnotationIcon(item.hasNotes,item.hasTags)=="tag")tagOutline else messageOutline,readableIndicator(annotationBackdrop,Color(palette.secondary)).copy(alpha=noteAlpha),style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round))
@@ -618,25 +718,33 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                         val visibility = weights.max
                         val compact = footer == 0f
                         val attachBlend = if (!compact) visibility.coerceIn(0f, 1f) else 0f
-                        val topRadius = CornerRadius(dp(5f))
-                        val bottomRadius = CornerRadius(dp(5f) * (1f - attachBlend))
-                        val topPath = chipClip.apply {
-                            reset()
-                            addRoundRect(
-                                RoundRect(
-                                    left = left,
-                                    top = cursor,
-                                    right = left + width,
-                                    bottom = cursor + chipHeight,
-                                    topLeftCornerRadius = topRadius,
-                                    topRightCornerRadius = topRadius,
-                                    bottomRightCornerRadius = bottomRadius,
-                                    bottomLeftCornerRadius = bottomRadius,
-                                ),
-                            )
+                        val topHalf = dp(baseChip / 2)
+                        val rPx = dp(5f)
+                        val topRadius = CornerRadius(rPx)
+                        if (attachBlend <= 0.001f && badgeAlpha >= 0.999f && topHalf >= rPx && chipHeight - topHalf >= rPx * 2f) {
+                            drawRoundRect(style.timeFill, Offset(left, cursor), Size(width, chipHeight), topRadius)
+                            drawRoundRect(style.codeFill, Offset(left, cursor), Size(width, topHalf + rPx), topRadius)
+                            drawRect(style.timeFill, Offset(left, cursor + topHalf), Size(width, chipHeight - topHalf - rPx))
+                        } else {
+                            val bottomRadius = CornerRadius(rPx * (1f - attachBlend))
+                            val topPath = chipClip.apply {
+                                reset()
+                                addRoundRect(
+                                    RoundRect(
+                                        left = left,
+                                        top = cursor,
+                                        right = left + width,
+                                        bottom = cursor + chipHeight,
+                                        topLeftCornerRadius = topRadius,
+                                        topRightCornerRadius = topRadius,
+                                        bottomRightCornerRadius = bottomRadius,
+                                        bottomLeftCornerRadius = bottomRadius,
+                                    ),
+                                )
+                            }
+                            drawPath(topPath, style.timeFill.copy(alpha = badgeAlpha))
+                            drawContext.canvas.save();drawContext.canvas.clipPath(topPath);drawRect(style.codeFill.copy(alpha=badgeAlpha),Offset(left,cursor),Size(width,topHalf));drawContext.canvas.restore()
                         }
-                        drawPath(topPath, style.timeFill.copy(alpha = badgeAlpha))
-                        drawContext.canvas.save();drawContext.canvas.clipPath(topPath);drawRect(style.codeFill.copy(alpha=badgeAlpha),Offset(left,cursor),Size(width,dp(baseChip/2)));drawContext.canvas.restore()
                         if(!subdued)drawRoundRect(style.accent.copy(alpha=badgeAlpha),Offset(left+dp(2f),cursor+dp(5f)),Size(dp(1.5f),dp(baseChip-10f)),CornerRadius(dp(1f)))
                         label(getCompactShiftCode(def.id,def.shortCode),center,cursor+dp(baseChip*.27f),11f,if(merged)readableInk(lerp(baseCellBackground(item),style.codeFill,operationReveal(item)),style.codeInk)else style.codeInk,true,maxWidth=width/px-10f)
                         clockLabel(if(def.isAllDay)"– –" else calendarStartLabel(shift.customStartTime?:def.startTime,timeFormat24h),center,cursor+dp(baseChip*.74f),11f,if(merged)readableInk(lerp(baseCellBackground(item),style.timeFill,operationReveal(item)),style.timeInk)else style.timeInk,maxWidth=width/px-2f)
@@ -780,7 +888,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
             if(editReveal<1f)for(row in 1 until days.size/7)drawLine(line.copy(alpha=.45f*(1-editReveal)),Offset(0f,row*cellHeight),Offset(size.width,row*cellHeight),dp(.5f))
             drawContext.canvas.restore()
         }
-        if(animate) Column(Modifier.fillMaxSize().graphicsLayer{scaleY=((viewportHeight-editingBottomInset.toPx()*editReveal)/viewportHeight).coerceAtLeast(.1f);transformOrigin=TransformOrigin(0f,0f)}){
+        if(animate) Column(Modifier.fillMaxSize().graphicsLayer{scaleY=((viewportHeight-editingBottomInset.toPx()*editRevealState.value)/viewportHeight).coerceAtLeast(.1f);transformOrigin=TransformOrigin(0f,0f)}){
             data.chunked(7).forEach{week->Row(Modifier.weight(1f).fillMaxWidth()){
                 week.forEach{day->Box(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants=true){
                     role=Role.Button;this.text=AnnotatedString(day.info.date.dayOfMonth.toString());selected=selection==day.info.date||anchor==day.info.date

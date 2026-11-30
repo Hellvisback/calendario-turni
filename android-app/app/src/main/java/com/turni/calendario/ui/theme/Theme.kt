@@ -46,18 +46,25 @@ fun CalendarioTurniTheme(content: @Composable () -> Unit) {
             outline = Color(p.outline)
         )
     }
-    // Update window chrome only when its appearance changes, not on unrelated recompositions.
+    // Update window chrome on the next choreographer tick so SystemUI Binder IPC never stalls
+    // the exact frame that recomposes MaterialTheme during Chiaro / Scuro / Auto toggles.
     DisposableEffect(context, dark, scheme.background) {
-        (context as? Activity)?.window?.let { window ->
-            window.statusBarColor = scheme.background.toArgb()
-            window.navigationBarColor = scheme.background.toArgb()
-            window.decorView.setBackgroundColor(scheme.background.toArgb())
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
+        val window = (context as? Activity)?.window
+        val targetBg = scheme.background.toArgb()
+        val lightChrome = !dark
+        val applyChrome = Runnable {
+            window?.let { w ->
+                w.statusBarColor = targetBg
+                w.navigationBarColor = targetBg
+                w.decorView.setBackgroundColor(targetBg)
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = lightChrome
+                    isAppearanceLightNavigationBars = lightChrome
+                }
             }
         }
-        onDispose { }
+        window?.decorView?.post(applyChrome)
+        onDispose { window?.decorView?.removeCallbacks(applyChrome) }
     }
     MaterialTheme(colorScheme = scheme, content = content)
 }

@@ -9,6 +9,12 @@ import java.io.File
 
 enum class FirstRunDecision { START, RESUME, READY }
 
+enum class FirstRunStyle { DYNAMIC, CLASSIC }
+
+/** Resolve stored onboarding presentation style, defaulting to the new dynamic experience. */
+internal fun resolveFirstRunStyle(stored: String?): FirstRunStyle =
+    FirstRunStyle.values().firstOrNull { it.name == stored } ?: FirstRunStyle.DYNAMIC
+
 /** Decide before autosave creates a database, including an interrupted first launch. */
 fun firstRunDecision(recorded: String?, hasLocalDatabase: Boolean): FirstRunDecision = when(recorded) {
     // Completion belongs to the installation, not to the current database-file visibility.
@@ -29,6 +35,7 @@ object FirstRunStore {
     const val LAST_STEP = 4
     var required by mutableStateOf(false); private set
     var step by mutableStateOf(0); private set
+    var style by mutableStateOf(FirstRunStyle.DYNAMIC); private set
     private const val PREFS="turnisync_first_run_v1"
     fun initialize(context:Context) {
         val prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
@@ -40,6 +47,7 @@ object FirstRunStore {
         ShiftRepository.appPreferences=firstRunRecoveryPreferences(recorded,existing,ShiftRepository.appPreferences)
         required=decision!=FirstRunDecision.READY
         step=normalizeFirstRunStep(prefs.getInt("step",0))
+        style=resolveFirstRunStyle(prefs.getString("style",null))
         if(decision==FirstRunDecision.START || (decision==FirstRunDecision.RESUME&&!existing)) {
             step=0
             // No personal examples, automatic on-call days or enabled alarms on a new installation.
@@ -102,6 +110,10 @@ object FirstRunStore {
     fun goTo(context:Context,value:Int) {
         step=normalizeFirstRunStep(value)
         context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putInt("step",step).apply()
+    }
+    fun setStyle(context:Context,value:FirstRunStyle) {
+        style=value
+        context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("style",value.name).apply()
     }
     fun complete(context:Context) {
         check(context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("state","complete").putInt("step",0).commit())

@@ -15,8 +15,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.zIndex
 import com.turni.calendario.R
+import com.turni.calendario.ui.screens.evaluateDockEntrance
 import com.turni.calendario.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.DataInputStream
@@ -49,7 +51,17 @@ private fun smooth(a:Float,b:Float,value:Float):Float {val p=((value-a)/(b-a)).c
 
 /** Original contour, baked off-device. Animation state is read only in draw/placement phases. */
 @Composable
-fun TurniDock(calendarSelected:Boolean,onCalendar:()->Unit,onStatistics:()->Unit,onEdit:()->Unit,onModels:()->Unit,modifier:Modifier=Modifier,primarySelected:Boolean=true){
+fun TurniDock(
+    calendarSelected:Boolean,
+    onCalendar:()->Unit,
+    onStatistics:()->Unit,
+    onEdit:()->Unit,
+    onModels:()->Unit,
+    modifier:Modifier=Modifier,
+    primarySelected:Boolean=true,
+    entranceProgress:(()->Float)?=null,
+    rippleTriggerKey:Int=0,
+){
     // A timed material response leaves enough frames for the neck to form and pinch off.
     // Only the baked contour, placement and icon opacity observe this animation.
     val progress=animateFloatAsState(if(calendarSelected)1f else 0f,
@@ -58,34 +70,125 @@ fun TurniDock(calendarSelected:Boolean,onCalendar:()->Unit,onStatistics:()->Unit
     val activeAlpha=animateFloatAsState(if(primarySelected)1f else 0f)
     val context=LocalContext.current.applicationContext
     val contours by produceState(DockContourAssets.cache,context){if(value==null)value=withContext(Dispatchers.IO){DockContourAssets.load(context)}}
-    val showSatellites by remember{derivedStateOf{progress.value>.015f}}
+    val showSatellites by remember(entranceProgress){derivedStateOf{
+        if(entranceProgress!=null) evaluateDockEntrance(entranceProgress()).metaballDetach>.015f
+        else progress.value>.015f
+    }}
     val body=DockBody;val active=DockSelected
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal=8.dp).height(92.dp),contentAlignment=Alignment.Center){
         val width=maxWidth.value;val scale=width/380f;val left=width*.425f;val right=width*.575f
         Canvas(Modifier.fillMaxSize()){
+            val ent=entranceProgress?.let{evaluateDockEntrance(it())}
+            val contourP=ent?.metaballDetach?:progress.value
+            val selP=ent?.cobaltSlide?:selected.value
+            val bodyAlpha=ent?.pillRise?:1f
+            if(bodyAlpha<=0.005f)return@Canvas
             val unit=size.width/width
             drawContext.canvas.save();drawContext.canvas.scale(unit,unit)
+            if(ent!=null){
+                val s=0.76f+0.24f*ent.pillRise
+                drawContext.canvas.translate(width*0.5f,46f+(1f-ent.pillRise)*22f)
+                drawContext.canvas.scale(s,s)
+                drawContext.canvas.translate(-width*0.5f,-46f)
+            }
             if(contours!=null){
                 drawContext.canvas.save();drawContext.canvas.translate(0f,46f);drawContext.canvas.scale(scale,scale)
-                drawPath(contours!!.path(progress.value),body);drawContext.canvas.restore()
+                drawPath(contours!!.path(contourP),body.copy(alpha=body.alpha*bodyAlpha));drawContext.canvas.restore()
             }else{
                 // Brief first-frame fallback while the tiny asset is read on IO.
-                drawRoundRect(body,Offset(left-34*scale,46-34*scale),androidx.compose.ui.geometry.Size(right-left+68*scale,68*scale),androidx.compose.ui.geometry.CornerRadius(34*scale))
-                if(calendarSelected)listOf(left-71*scale,right+71*scale).forEach{drawCircle(body,23*scale,Offset(it,46f))}
+                drawRoundRect(body.copy(alpha=body.alpha*bodyAlpha),Offset(left-34*scale,46-34*scale),androidx.compose.ui.geometry.Size(right-left+68*scale,68*scale),androidx.compose.ui.geometry.CornerRadius(34*scale))
+                if(calendarSelected&&contourP>0.4f)listOf(left-71*scale,right+71*scale).forEach{drawCircle(body.copy(alpha=body.alpha*contourP),23*scale,Offset(it,46f))}
             }
-            drawCircle(active.copy(alpha=activeAlpha.value),34*scale-3f,Offset(left+(right-left)*selected.value,46f));drawContext.canvas.restore()
+            drawCircle(active.copy(alpha=activeAlpha.value*bodyAlpha),34*scale-3f,Offset(left+(right-left)*selP,46f));drawContext.canvas.restore()
         }
-        DockAction("report","Statistiche",Modifier.offset(x=(left-width/2).dp).size(44.dp).zIndex(1f),!calendarSelected&&primarySelected,onStatistics)
-        DockAction("calendar","Calendario",Modifier.offset(x=(right-width/2).dp).size(44.dp).zIndex(1f),calendarSelected&&primarySelected,onCalendar)
+        DockAction(
+            name="report",label="Statistiche",
+            modifier=Modifier.offset(x=(left-width/2).dp).size(44.dp).zIndex(1f).graphicsLayer{
+                if(entranceProgress!=null){
+                    val ent=evaluateDockEntrance(entranceProgress())
+                    alpha=ent.centerIconsPop
+                    val s=0.74f+0.26f*ent.centerIconsPop
+                    scaleX=s;scaleY=s
+                    translationY=(1f-ent.pillRise)*22f*density
+                }
+            },
+            selected=!calendarSelected&&primarySelected,onClick=onStatistics,
+            rippleTriggerKey=rippleTriggerKey,rippleDelayMs=95L,
+        )
+        DockAction(
+            name="calendar",label="Calendario",
+            modifier=Modifier.offset(x=(right-width/2).dp).size(44.dp).zIndex(1f).graphicsLayer{
+                if(entranceProgress!=null){
+                    val ent=evaluateDockEntrance(entranceProgress())
+                    alpha=ent.centerIconsPop
+                    val s=0.74f+0.26f*ent.centerIconsPop
+                    scaleX=s;scaleY=s
+                    translationY=(1f-ent.pillRise)*22f*density
+                }
+            },
+            selected=calendarSelected&&primarySelected,onClick=onCalendar,
+            rippleTriggerKey=rippleTriggerKey,rippleDelayMs=190L,
+        )
         if(showSatellites){
-            DockAction("edit","Modifica turni",Modifier.offset{IntOffset(((left-width/2-71*scale*smooth(.06f,.96f,progress.value)).dp).roundToPx(),0)}.size(44.dp).graphicsLayer{alpha=smooth(.10f,.56f,progress.value)},false,onEdit,enabled=calendarSelected)
-            DockAction("clock","Turni e lavori",Modifier.offset{IntOffset(((right-width/2+71*scale*smooth(.06f,.96f,progress.value)).dp).roundToPx(),0)}.size(44.dp).graphicsLayer{alpha=smooth(.10f,.56f,progress.value)},false,onModels,enabled=calendarSelected)
+            DockAction(
+                name="edit",label="Modifica turni",
+                modifier=Modifier.offset{
+                    val cp=entranceProgress?.let{evaluateDockEntrance(it()).metaballDetach}?:progress.value
+                    IntOffset(((left-width/2-71*scale*smooth(.06f,.96f,cp)).dp).roundToPx(),0)
+                }.size(44.dp).graphicsLayer{
+                    if(entranceProgress!=null){
+                        val ent=evaluateDockEntrance(entranceProgress())
+                        alpha=ent.leftSatelliteAlpha
+                        scaleX=ent.leftSatelliteScale;scaleY=ent.leftSatelliteScale
+                        translationY=(1f-ent.pillRise)*22f*density
+                    }else{
+                        alpha=smooth(.10f,.56f,progress.value)
+                    }
+                },
+                selected=false,onClick=onEdit,enabled=calendarSelected,
+                rippleTriggerKey=rippleTriggerKey,rippleDelayMs=0L,
+            )
+            DockAction(
+                name="clock",label="Turni e lavori",
+                modifier=Modifier.offset{
+                    val cp=entranceProgress?.let{evaluateDockEntrance(it()).metaballDetach}?:progress.value
+                    IntOffset(((right-width/2+71*scale*smooth(.06f,.96f,cp)).dp).roundToPx(),0)
+                }.size(44.dp).graphicsLayer{
+                    if(entranceProgress!=null){
+                        val ent=evaluateDockEntrance(entranceProgress())
+                        alpha=ent.rightSatelliteAlpha
+                        scaleX=ent.rightSatelliteScale;scaleY=ent.rightSatelliteScale
+                        translationY=(1f-ent.pillRise)*22f*density
+                    }else{
+                        alpha=smooth(.10f,.56f,progress.value)
+                    }
+                },
+                selected=false,onClick=onModels,enabled=calendarSelected,
+                rippleTriggerKey=rippleTriggerKey,rippleDelayMs=285L,
+            )
         }
     }
 }
 @Composable
-private fun DockAction(name:String,label:String,modifier:Modifier,selected:Boolean,onClick:()->Unit,enabled:Boolean=true){
+private fun DockAction(
+    name:String,
+    label:String,
+    modifier:Modifier,
+    selected:Boolean,
+    onClick:()->Unit,
+    enabled:Boolean=true,
+    rippleTriggerKey:Int=0,
+    rippleDelayMs:Long=0L,
+){
     val motion=remember{Animatable(0f)};val scope=rememberCoroutineScope()
+    LaunchedEffect(rippleTriggerKey){
+        if(rippleTriggerKey>0){
+            if(rippleDelayMs>0L)delay(rippleDelayMs)
+            motion.stop();motion.snapTo(0f)
+            motion.animateTo(1f,tween(if(name=="clock")760 else 700,easing=FastOutSlowInEasing))
+            motion.snapTo(0f)
+        }
+    }
     Box(modifier.clip(CircleShape).bouncyClickable(enabled=enabled){scope.launch{motion.stop();motion.snapTo(0f);motion.animateTo(1f,tween(if(name=="clock")760 else 720,easing=FastOutSlowInEasing));motion.snapTo(0f)};onClick()},contentAlignment=Alignment.Center){
         SiteIconMotion(name,label,Modifier.size(23.dp),if(selected)DockOnSelected else DockInk){motion.value}
     }

@@ -183,11 +183,38 @@ object WidgetUpdateManager {
     }
 
     internal fun updateKind(context: Context, kind: WidgetKind) {
-        val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(ComponentName(context, kind.provider))
-        if (ids.isNotEmpty()) enqueue(context, kind, ids)
+        val appContext = context.applicationContext
+        val manager = AppWidgetManager.getInstance(appContext)
+        val ids = manager.getAppWidgetIds(ComponentName(appContext, kind.provider))
+        if (ids.isNotEmpty()) enqueue(appContext, kind, ids)
     }
 
-    fun updateAllWidgets(context: Context) { WidgetKind.values().forEach { updateKind(context, it) } }
+    fun updateAllWidgets(context: Context) {
+        val appContext = context.applicationContext
+        // Query AppWidgetManager off the UI thread so theme/preference toggles never incur Binder IPC jank.
+        executor.execute {
+            val manager = AppWidgetManager.getInstance(appContext)
+            val targets = WidgetKind.values().mapNotNull { kind ->
+                val ids = runCatching {
+                    manager.getAppWidgetIds(ComponentName(appContext, kind.provider))
+                }.getOrNull()
+                if (ids != null && ids.isNotEmpty()) kind to ids else null
+            }
+            if (targets.isEmpty()) return@execute
+            val snapshot = Snapshot.takeSnapshot()
+            try {
+                snapshot.enter {
+                    targets.forEach { (kind, ids) ->
+                        ids.forEach { id ->
+                            try { TurniWidgetRenderer.update(appContext, manager, kind, id) }
+                            catch (error: Exception) { Log.e("TurniSyncWidgets", "Widget $id update failed", error) }
+                        }
+                    }
+                }
+            } finally {
+                snapshot.dispose()
+            }
+        }
+    }
     fun notifyWidgetsChanged(context: Context) = updateAllWidgets(context)
 }

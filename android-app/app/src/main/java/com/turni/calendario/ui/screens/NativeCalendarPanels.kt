@@ -13,6 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -116,12 +119,13 @@ internal fun Modifier.keyboardAwarePanelClearance(rest: Dp): Modifier {
 internal fun PanelIcon(name: String, label: String, onClick: () -> Unit,
     modifier: Modifier = Modifier, width: Dp = 30.dp, height: Dp = 34.dp,
     glyphSize: Dp = 16.dp, tint: Color = if(name=="x")ColorNegative else TextPrimary, background: Color = Color.Transparent,
-    activeDot: Boolean = false, dotTint:Color = ObsidianPrimary) {
+    activeDot: Boolean = false, dotTint:Color = ObsidianPrimary, enabled: Boolean = true) {
     val phase = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var replay by remember { mutableStateOf<Job?>(null) }
     Box(modifier.size(width, height).clip(RoundedCornerShape(10.dp)).background(background)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+            enabled = enabled,
             role = Role.Button, onClickLabel = label) {
             replay?.cancel()
             replay = scope.launch { phase.snapTo(0f); phase.animateTo(1f, tween(620, easing = panelEasing)); phase.snapTo(0f) }
@@ -164,74 +168,158 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
     onMode: (CalendarEditMode) -> Unit, onBrush: (String) -> Unit, onRotation: (String) -> Unit,
     onUndo: () -> Unit, onClose: () -> Unit, catalogOverride:List<ShiftDefinition>?=null, rotationsOverride:List<ShiftRotation>?=null, title:String="Modifica turni",
     highlightTarget: PracticeHighlightTarget? = null, highlightPulse: Float = 0f,
+    highlightPulseProvider: (() -> Float)? = null,
+    entranceProvider: (() -> Float)? = null,
+    interactionEnabled: Boolean = true,
     onNavigateToTurni: (Int) -> Unit = {}) {
     val effectiveRotations=rotationsOverride?:ShiftRepository.getRotationsSortedByDefault()
     val rotationDefinitions=(catalogOverride?:ShiftRepository.shiftDefinitions).associateBy{it.id}
     val dark = TurniThemeState.dark
-    val pulseAmt = highlightPulse.coerceIn(0f, 1f)
-    Column(Modifier.fillMaxWidth().height(178.dp).clip(RoundedCornerShape(24.dp))
-        .background(ObsidianSurface)
-        .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)) {
+    // Read pulse lazily ONLY inside draw/graphicsLayer phases -> 0 recompositions/sec on NativeEditToolbar!
+    val pulseFn: () -> Float = remember(highlightPulseProvider, highlightPulse) {
+        { (highlightPulseProvider?.invoke() ?: highlightPulse).coerceIn(0f, 1f) }
+    }
+    val surf = ObsidianSurface
+    val surfCont = ObsidianSurfaceContainer
+    val primaryCol = ObsidianPrimary
+    val brandInkCol = BrandInk
+    val dangerCol = ColorNegative
+    val containerModifier = if (entranceProvider != null) {
+        // Draw rounded surface without hard outer clip so flying title/icons visibly arrive from outside!
+        Modifier.fillMaxWidth().height(178.dp).drawBehind {
+            drawRoundRect(color = surf, cornerRadius = CornerRadius(24.dp.toPx()))
+        }.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)
+    } else {
+        Modifier.fillMaxWidth().height(178.dp).clip(RoundedCornerShape(24.dp))
+            .background(surf)
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)
+    }
+    Column(containerModifier) {
         Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = TextPrimary, fontSize = 14.sp, lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f))
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        if (entranceProvider != null) {
+                            val t = smoothRange(entranceProvider(), 0.22f, 0.66f)
+                            alpha = t
+                            translationX = -128f * density * (1f - t)
+                        }
+                    })
             val undoGuided = highlightTarget?.tool == "undo"
-            val undoOutline = if (undoGuided) BrandInk.copy(alpha = 0.45f + 0.55f * pulseAmt) else Color.Transparent
-            val undoFill = if (undoGuided) lerp(ObsidianSurfaceContainer, ObsidianPrimary, 0.14f + 0.22f * pulseAmt) else ObsidianSurfaceContainer
             PanelIcon("undo", "Annulla modifica", onUndo,
                 modifier = Modifier
                     .graphicsLayer {
-                        val s = if (undoGuided) 1f + 0.08f * pulseAmt else 1f
+                        var s = if (undoGuided) 1f + 0.08f * pulseFn() else 1f
+                        if (entranceProvider != null) {
+                            val t = smoothRange(entranceProvider(), 0.24f, 0.66f)
+                            alpha = t
+                            translationX = 124f * density * (1f - t)
+                            s *= (0.72f + 0.28f * t)
+                        }
                         scaleX = s; scaleY = s
                     }
-                    .border(2.dp, undoOutline, RoundedCornerShape(10.dp)),
+                    .drawBehind {
+                        if (undoGuided) {
+                            val p = pulseFn()
+                            val r = CornerRadius(10.dp.toPx())
+                            drawRoundRect(lerp(surfCont, primaryCol, 0.14f + 0.22f * p), cornerRadius = r)
+                            drawRoundRect(brandInkCol.copy(alpha = 0.45f + 0.55f * p), cornerRadius = r, style = Stroke(2.dp.toPx()))
+                        }
+                    },
                 width = 36.dp, height = 36.dp,
-                glyphSize = 18.dp, tint = if (undoGuided) BrandInk else TextPrimary, background = undoFill)
+                glyphSize = 18.dp, tint = if (undoGuided) brandInkCol else TextPrimary,
+                background = if (undoGuided) Color.Transparent else surfCont,
+                enabled = interactionEnabled)
             Spacer(Modifier.width(4.dp))
-            listOf("eraser" to "Gomma", "bell" to "Reperibilità").forEach{(glyph,label)->
+            listOf("eraser" to "Gomma", "bell" to "Reperibilità").forEachIndexed { toolIdx, (glyph,label) ->
                 val selected=tool==glyph
                 val guided = highlightTarget?.tool == glyph
-                val baseOutline by animateColorAsState(if(selected)BrandInk else Color.Transparent,tween(200))
-                val effectiveOutline = if (guided) BrandInk.copy(alpha = 0.45f + 0.55f * pulseAmt) else baseOutline
-                val effectiveBg = when {
-                    guided -> lerp(ObsidianSurfaceContainer, ObsidianPrimary, 0.14f + 0.22f * pulseAmt)
-                    selected -> lerp(ObsidianSurfaceContainer, ObsidianPrimary, .18f)
-                    else -> ObsidianSurfaceContainer
-                }
+                val baseOutlineState = animateColorAsState(if(selected)brandInkCol else Color.Transparent,tween(200),label="toolOutline")
                 PanelIcon(glyph,label,{onTool(glyph)},
                     modifier=Modifier
                         .graphicsLayer {
-                            val s = if (guided) 1f + 0.08f * pulseAmt else 1f
+                            var s = if (guided) 1f + 0.08f * pulseFn() else 1f
+                            if (entranceProvider != null) {
+                                val t = smoothRange(entranceProvider(), 0.30f + toolIdx * 0.07f, 0.72f + toolIdx * 0.07f)
+                                alpha = t
+                                translationX = (144f + toolIdx * 28f) * density * (1f - t)
+                                s *= (0.70f + 0.30f * t)
+                            }
                             scaleX = s; scaleY = s
                         }
-                        .border(2.dp,effectiveOutline,RoundedCornerShape(10.dp))
+                        .drawBehind {
+                            val r = CornerRadius(10.dp.toPx())
+                            if (guided) {
+                                val p = pulseFn()
+                                drawRoundRect(lerp(surfCont, primaryCol, 0.14f + 0.22f * p), cornerRadius = r)
+                                drawRoundRect(brandInkCol.copy(alpha = 0.45f + 0.55f * p), cornerRadius = r, style = Stroke(2.dp.toPx()))
+                            } else {
+                                val baseOutline = baseOutlineState.value
+                                if (baseOutline.alpha > 0.01f) {
+                                    drawRoundRect(baseOutline, cornerRadius = r, style = Stroke(2.dp.toPx()))
+                                }
+                            }
+                        }
                         .semantics{this.selected=selected},
                     width=36.dp,height=36.dp,glyphSize=19.dp,
-                    tint=if(selected || guided)BrandInk else TextPrimary,
-                    background=effectiveBg)
+                    tint=if(selected || guided)brandInkCol else TextPrimary,
+                    background=when {
+                        guided -> Color.Transparent
+                        selected -> lerp(surfCont, primaryCol, .18f)
+                        else -> surfCont
+                    },
+                    enabled = interactionEnabled)
                 Spacer(Modifier.width(4.dp))
             }
             val closeGuided = highlightTarget?.tool == "x"
-            val closeOutline = if (closeGuided) ColorNegative.copy(alpha = 0.45f + 0.55f * pulseAmt) else Color.Transparent
             PanelIcon("x", "Chiudi modifica", onClose,
                 modifier = Modifier
                     .graphicsLayer {
-                        val s = if (closeGuided) 1f + 0.08f * pulseAmt else 1f
+                        var s = if (closeGuided) 1f + 0.08f * pulseFn() else 1f
+                        if (entranceProvider != null) {
+                            val t = smoothRange(entranceProvider(), 0.44f, 0.86f)
+                            alpha = t
+                            translationX = 188f * density * (1f - t)
+                            s *= (0.68f + 0.32f * t)
+                        }
                         scaleX = s; scaleY = s
                     }
-                    .border(2.dp, closeOutline, RoundedCornerShape(10.dp)),
+                    .drawBehind {
+                        if (closeGuided) {
+                            val p = pulseFn()
+                            drawRoundRect(dangerCol.copy(alpha = 0.45f + 0.55f * p), cornerRadius = CornerRadius(10.dp.toPx()), style = Stroke(2.dp.toPx()))
+                        }
+                    },
                 width = 36.dp, height = 36.dp, glyphSize = 18.dp,
-                tint = ColorNegative,
-                background = Color(currentTurniPalette.danger.fill))
+                tint = dangerCol,
+                background = Color(currentTurniPalette.danger.fill),
+                enabled = interactionEnabled)
         }
         Spacer(Modifier.height(6.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(13.dp)).background(ObsidianSurfaceContainer)) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .graphicsLayer {
+                    if (entranceProvider != null) {
+                        val t = smoothRange(entranceProvider(), 0.28f, 0.74f)
+                        alpha = t
+                        translationX = -42f * density * (1f - t)
+                        translationY = 26f * density * (1f - t)
+                        scaleX = 0.90f + 0.10f * t
+                        scaleY = 0.92f + 0.08f * t
+                    }
+                }
+                .clip(RoundedCornerShape(13.dp))
+                .background(surfCont)
+        ) {
             val modes = CalendarEditMode.values().filterNot { it == CalendarEditMode.RANGE }
             val width = maxWidth / modes.size
-            val selectedX by animateDpAsState(width * modes.indexOf(mode).coerceAtLeast(0), spring(.95f, 380f))
-            Box(Modifier.offset(x = selectedX).width(width).fillMaxHeight().padding(3.dp)
-                .clip(RoundedCornerShape(10.dp)).background(ObsidianPrimary))
+            val selectedIndexState = animateFloatAsState(modes.indexOf(mode).coerceAtLeast(0).toFloat(), spring(.95f, 380f), label = "editModeSlide")
+            Box(Modifier.width(width).fillMaxHeight().graphicsLayer { translationX = size.width * selectedIndexState.value }.padding(3.dp)
+                .clip(RoundedCornerShape(10.dp)).background(primaryCol))
             Row(Modifier.fillMaxSize()) {
                 modes.forEach { item ->
                     val glyph = when (item) { CalendarEditMode.REPLACE -> "swap"; CalendarEditMode.RANGE -> "calendar"; CalendarEditMode.ADD -> "layers"; CalendarEditMode.ROTATION -> "rotation" }
@@ -239,25 +327,29 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
                     var replay by remember { mutableStateOf<Job?>(null) }
                     val modeGuided = highlightTarget?.mode == item && mode != item
                     val ink = when {
-                        mode == item -> catalogInk(ObsidianPrimary)
-                        modeGuided -> BrandInk
+                        mode == item -> catalogInk(primaryCol)
+                        modeGuided -> brandInkCol
                         else -> TextPrimary
                     }
-                    val guidedBorder = if (modeGuided) BrandInk.copy(alpha = 0.45f + 0.55f * pulseAmt) else Color.Transparent
-                    val guidedBg = if (modeGuided) ObsidianPrimary.copy(alpha = 0.10f + 0.16f * pulseAmt) else Color.Transparent
                     Column(Modifier.weight(1f).fillMaxHeight().padding(3.dp)
                         .graphicsLayer {
-                            val s = if (modeGuided) 1f + 0.04f * pulseAmt else 1f
+                            val s = if (modeGuided) 1f + 0.04f * pulseFn() else 1f
                             scaleX = s; scaleY = s
                         }
                         .clip(RoundedCornerShape(10.dp))
-                        .background(guidedBg)
-                        .border(if (modeGuided) 1.8.dp else 0.dp, guidedBorder, RoundedCornerShape(10.dp))
+                        .drawBehind {
+                            if (modeGuided) {
+                                val p = pulseFn()
+                                val r = CornerRadius(10.dp.toPx())
+                                drawRoundRect(primaryCol.copy(alpha = 0.10f + 0.16f * p), cornerRadius = r)
+                                drawRoundRect(brandInkCol.copy(alpha = 0.45f + 0.55f * p), cornerRadius = r, style = Stroke(1.8.dp.toPx()))
+                            }
+                        }
                         .clickable(
-                        interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) {
+                        interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = interactionEnabled, role = Role.Tab) {
                         replay?.cancel(); replay = scope.launch { phase.snapTo(0f); phase.animateTo(1f, tween(620, easing = panelEasing)); phase.snapTo(0f) }; onMode(item)
                     }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        SiteIconMotion(glyph, item.label, Modifier.size(14.dp), ink) { if (modeGuided) maxOf(phase.value, pulseAmt * 0.4f) else phase.value }
+                        SiteIconMotion(glyph, item.label, Modifier.size(14.dp), ink) { if (modeGuided) maxOf(phase.value, pulseFn() * 0.4f) else phase.value }
                         Spacer(Modifier.height(2.dp))
                         Text(item.label, color = ink, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = if (modeGuided) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                     }
@@ -265,34 +357,50 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        val activeShifts = if (mode == CalendarEditMode.ROTATION) emptyList()
+        else (catalogOverride ?: ShiftRepository.shiftDefinitions.filter { it.workProfileId == ShiftRepository.activeWorkProfileId }.sortedChronologically())
+        val unclippedEntranceRow = entranceProvider != null && mode != CalendarEditMode.ROTATION && activeShifts.size <= 5
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .then(if (unclippedEntranceRow) Modifier else Modifier.horizontalScroll(rememberScrollState())),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
             if (mode == CalendarEditMode.ROTATION) {
                 effectiveRotations.forEach { rotation ->
                     val selected = rotation.id == rotationId
                     val rotGuided = highlightTarget?.rotationId == rotation.id
-                    val outline by animateColorAsState(if (selected) BrandInk else ObsidianBorderSubtle, tween(220), label = "rotationCardOutline")
-                    val effectiveOutline = if (rotGuided) BrandInk.copy(alpha = 0.5f + 0.5f * pulseAmt) else outline
-                    val cardFill by animateColorAsState(
-                        if (selected) lerp(ObsidianSurfaceContainer, ObsidianPrimary, if (dark) 0.16f else 0.10f)
-                        else ObsidianSurfaceContainer,
+                    val outlineState = animateColorAsState(if (selected) brandInkCol else ObsidianBorderSubtle, tween(220), label = "rotationCardOutline")
+                    val cardFillState = animateColorAsState(
+                        if (selected) lerp(surfCont, primaryCol, if (dark) 0.16f else 0.10f)
+                        else surfCont,
                         tween(220),
                         label = "rotationCardFill",
                     )
                     Column(
                         Modifier
                             .graphicsLayer {
-                                val s = if (rotGuided) 1f + 0.03f * pulseAmt else 1f
+                                val s = if (rotGuided) 1f + 0.03f * pulseFn() else 1f
                                 scaleX = s; scaleY = s
                             }
                             .widthIn(min = 152.dp, max = 216.dp)
                             .width(IntrinsicSize.Max)
                             .height(58.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(cardFill)
-                            .border(if (selected || rotGuided) 2.dp else 1.dp, effectiveOutline, RoundedCornerShape(13.dp))
+                            .drawBehind {
+                                val r = CornerRadius(13.dp.toPx())
+                                drawRoundRect(cardFillState.value, cornerRadius = r)
+                                if (rotGuided) {
+                                    val p = pulseFn()
+                                    drawRoundRect(brandInkCol.copy(alpha = 0.5f + 0.5f * p), cornerRadius = r, style = Stroke(2.dp.toPx()))
+                                } else {
+                                    drawRoundRect(outlineState.value, cornerRadius = r, style = Stroke(if (selected) 2.dp.toPx() else 1.dp.toPx()))
+                                }
+                            }
                             .semantics { this.selected = selected }
-                            .bouncyClickable { onRotation(rotation.id) }
+                            .bouncyClickable(enabled = interactionEnabled) { onRotation(rotation.id) }
                             .padding(horizontal = 9.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
                     ) {
@@ -434,7 +542,6 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
                     }
                 }
             } else {
-                val activeShifts = (catalogOverride ?: ShiftRepository.shiftDefinitions.filter { it.workProfileId == ShiftRepository.activeWorkProfileId }.sortedChronologically())
                 if (activeShifts.isEmpty()) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -447,35 +554,44 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
                         }
                     }
                 }
-                activeShifts.forEach { def ->
+                activeShifts.forEachIndexed { brushIdx, def ->
                     val selected = tool==null && brush == def.id
                     val brushGuided = highlightTarget?.brushId == def.id
                     val phase=remember{Animatable(0f)};val scope=rememberCoroutineScope()
                     var replay by remember{mutableStateOf<Job?>(null)}
-                    val pulse=kotlin.math.sin(phase.value*Math.PI).toFloat()
-                    val effectivePulse = if (brushGuided) maxOf(pulse, pulseAmt) else pulse
-                    val boxFill = when {
-                        brushGuided -> lerp(ObsidianSurfaceContainer, def.color, 0.18f + 0.24f * pulseAmt)
-                        selected -> lerp(ObsidianSurfaceContainer, def.color, .2f)
-                        else -> ObsidianSurfaceContainer
-                    }
-                    val borderMod = when {
-                        brushGuided -> Modifier.border(2.2.dp, BrandInk.copy(alpha = 0.5f + 0.5f * pulseAmt), RoundedCornerShape(12.dp))
-                        selected -> Modifier.border(2.dp, def.color, RoundedCornerShape(12.dp))
-                        else -> Modifier
-                    }
                     Box(Modifier
                         .graphicsLayer {
-                            val s = if (brushGuided) 1f + 0.08f * pulseAmt else 1f
+                            val tapP = kotlin.math.sin(phase.value * Math.PI).toFloat()
+                            val p = if (brushGuided) maxOf(tapP, pulseFn()) else tapP
+                            var s = 1f + (if (brushGuided) 0.08f * p else 0.06f * tapP)
+                            if (entranceProvider != null) {
+                                val tf = evaluateToolbarBrushEntrance(brushIdx, entranceProvider())
+                                alpha = tf.alpha
+                                translationX = tf.offsetXFraction * 96f * density
+                                translationY = tf.offsetYFraction * 72f * density
+                                rotationZ = tf.rotationZ
+                                s *= tf.scale
+                            }
                             scaleX = s; scaleY = s
                         }
                         .size(48.dp, 44.dp).clip(RoundedCornerShape(12.dp))
-                        .background(boxFill)
-                        .then(borderMod)
-                        .clickable { replay?.cancel();replay=scope.launch{phase.snapTo(0f);phase.animateTo(1f,tween(660));phase.snapTo(0f)};onBrush(def.id) }, contentAlignment = Alignment.Center) {
+                        .drawBehind {
+                            val r = CornerRadius(12.dp.toPx())
+                            if (brushGuided) {
+                                val p = pulseFn()
+                                drawRoundRect(lerp(surfCont, def.color, 0.18f + 0.24f * p), cornerRadius = r)
+                                drawRoundRect(brandInkCol.copy(alpha = 0.5f + 0.5f * p), cornerRadius = r, style = Stroke(2.2.dp.toPx()))
+                            } else if (selected) {
+                                drawRoundRect(lerp(surfCont, def.color, .2f), cornerRadius = r)
+                                drawRoundRect(def.color, cornerRadius = r, style = Stroke(2.dp.toPx()))
+                            } else {
+                                drawRoundRect(surfCont, cornerRadius = r)
+                            }
+                        }
+                        .clickable(enabled = interactionEnabled) { replay?.cancel();replay=scope.launch{phase.snapTo(0f);phase.animateTo(1f,tween(660));phase.snapTo(0f)};onBrush(def.id) }, contentAlignment = Alignment.Center) {
                         Box(Modifier.size(38.dp, 32.dp).clip(RoundedCornerShape(9.dp)).background(def.color), contentAlignment = Alignment.Center) {
                             Text(def.shortCode.ifBlank { getCompactShiftCode(def.id, def.shortCode) }, color = catalogInk(def.color),
-                                fontSize = (12f+1.4f*effectivePulse).sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center)
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center)
                         }
                     }
                 }
