@@ -17,7 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
@@ -59,7 +61,15 @@ private data class ExtraWeights(val overtime: Float, val permission: Float, val 
 }
 private data class ExtraBand(val weight: Float, val share: Float, val fill: Color, val ink: Color, val caption: String)
 private data class CalendarCellPaint(val definitionId:String,val assignmentIds:Set<String>,val origin:Offset)
-internal data class CalendarPaintRequest(val date:LocalDate,val definitionId:String,val sequence:Long,val endDate:LocalDate=date)
+internal data class CalendarPaintRequest(
+    val date: LocalDate,
+    val definitionId: String,
+    val sequence: Long,
+    val endDate: LocalDate = date,
+    val perDateDefinitions: Map<LocalDate, String> = emptyMap(),
+) {
+    fun definitionFor(target: LocalDate): String = perDateDefinitions[target] ?: definitionId
+}
 
 /** Read-only input for the tutorial; rendering never swaps or writes the real database. */
 internal data class CalendarGridPreview(
@@ -86,8 +96,30 @@ internal fun calendarWaveRadius(width:Float,height:Float,originX:Float,originY:F
     return kotlin.math.sqrt(farX*farX+farY*farY)*progress.coerceIn(0f,1f)
 }
 
-internal fun calendarPaintDates(request:CalendarPaintRequest,visibleDates:List<LocalDate>):Set<LocalDate> =
-    visibleDates.filter{it in minOf(request.date,request.endDate)..maxOf(request.date,request.endDate)}.toSet()
+internal fun calendarPaintDates(request: CalendarPaintRequest, visibleDates: List<LocalDate>): Set<LocalDate> {
+    if (request.perDateDefinitions.isNotEmpty()) {
+        return visibleDates.filter { it in request.perDateDefinitions }.toSet()
+    }
+    return visibleDates.filter { it in minOf(request.date, request.endDate)..maxOf(request.date, request.endDate) }.toSet()
+}
+
+/** Stagger multi-day range/rotation waves smoothly from the earliest affected date to the latest. */
+internal fun calendarPaintCellReveal(
+    date: LocalDate,
+    paintingDates: Set<LocalDate>,
+    progress: Float,
+): Float {
+    val p = progress.coerceIn(0f, 1f)
+    if (paintingDates.size <= 1) return p
+    val minDate = paintingDates.minOrNull() ?: return p
+    val maxDate = paintingDates.maxOrNull() ?: return p
+    val spanDays = ChronoUnit.DAYS.between(minDate, maxDate).toFloat().coerceAtLeast(1f)
+    val indexNorm = (ChronoUnit.DAYS.between(minDate, date).toFloat() / spanDays).coerceIn(0f, 1f)
+    val maxDelay = 0.36f
+    val window = 1f - maxDelay
+    val t = ((p - indexNorm * maxDelay) / window).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
 
 /** A cycle marker is shown only at the start of a complete repeated cycle. */
 internal fun rotationCycleNumber(anchor:LocalDate?,date:LocalDate,cycleLength:Int):Int? {
@@ -140,6 +172,102 @@ internal fun calendarNoteLayout(
  * inside the cell edge on compact 360dp screens (preventing edge/focus-ring collisions) while
  * keeping the classic `18dp` offset on wider displays.
  */
+internal data class CalendarCycleMarkerLayout(
+    val centerXDp: Float,
+    val centerYDp: Float,
+    val widthDp: Float,
+    val heightDp: Float,
+    val cornerRadiusDp: Float,
+)
+
+/**
+ * Position the Expressive rotation cycle badge (`1`, `2`, ...) aligned cleanly on the date row
+ * inside the cell focus stroke, clearing both the upper border and the day/holiday indicator.
+ */
+internal fun calendarCycleMarkerLayout(
+    cellWidthDp: Float,
+    cycleMarkerOnLeft: Boolean,
+    digitCount: Int,
+): CalendarCycleMarkerLayout {
+    val widthDp = if (digitCount > 1) 12.5f else 10f
+    val heightDp = 11.5f
+    val edgeInsetDp = 4.8f + widthDp * 0.5f
+    val centerXDp = if (cycleMarkerOnLeft) {
+        edgeInsetDp
+    } else {
+        (cellWidthDp - edgeInsetDp).coerceAtLeast(cellWidthDp * 0.66f)
+    }
+    return CalendarCycleMarkerLayout(
+        centerXDp = centerXDp,
+        centerYDp = 13f,
+        widthDp = widthDp,
+        heightDp = heightDp,
+        cornerRadiusDp = 4.5f,
+    )
+}
+
+/**
+ * Draw continuous 45-degree edit hatch lines anchored at a shared top-edge coordinate `(y = -yOffset)`,
+ * allowing the week header and month grid to render one seamless uninterrupted texture across their seam.
+ */
+internal fun DrawScope.drawCalendarEditHatch(
+    editReveal: Float,
+    dark: Boolean,
+    brand: Color,
+    totalHeight: Float,
+    yOffset: Float,
+    animatedSweep: Boolean = false,
+) {
+    if (editReveal <= 0.001f || totalHeight <= 1f || size.width <= 1f) return
+    val px = density
+    val baseHatchAlpha = if (dark) .065f else .048f
+    val hatchBaseColor = if (dark) Color.White else Color.Black
+    val step = 16f * px
+    val strokePx = 0.6f * px
+    clipRect {
+        if (animatedSweep && editReveal < 0.999f) {
+            val span = (size.width + totalHeight).coerceAtLeast(1f)
+            val travelX = (1f - editReveal) * (88f * px)
+            var xTop = 0f
+            val maxTop = size.width + totalHeight
+            while (xTop < maxTop) {
+                val norm = (xTop / span).coerceIn(0f, 1f)
+                val lineDelay = norm * 0.48f
+                val lineT = ((editReveal - lineDelay) / 0.52f).coerceIn(0f, 1f)
+                if (lineT > 0.005f) {
+                    val eased = lineT * lineT * (3f - 2f * lineT)
+                    val topX = xTop + travelX * (1f - eased)
+                    val endX = topX - totalHeight * eased
+                    val endY = totalHeight * eased - yOffset
+                    val sweepGlow = kotlin.math.sin(eased * Math.PI.toFloat())
+                    val stripeColor = lerp(hatchBaseColor, brand, sweepGlow * 0.72f)
+                    val stripeAlpha = (baseHatchAlpha * eased + (if (dark) 0.16f else 0.13f) * sweepGlow).coerceAtMost(0.28f)
+                    drawLine(
+                        color = stripeColor.copy(alpha = stripeAlpha),
+                        start = Offset(topX, -yOffset),
+                        end = Offset(endX, endY),
+                        strokeWidth = strokePx + (0.95f * px) * sweepGlow,
+                    )
+                }
+                xTop += step
+            }
+        } else {
+            val color = hatchBaseColor.copy(alpha = baseHatchAlpha * editReveal)
+            var xTop = 0f
+            val maxTop = size.width + totalHeight
+            while (xTop < maxTop) {
+                drawLine(
+                    color = color,
+                    start = Offset(xTop, -yOffset),
+                    end = Offset(xTop - totalHeight, totalHeight - yOffset),
+                    strokeWidth = strokePx,
+                )
+                xTop += step
+            }
+        }
+    }
+}
+
 internal fun calendarDateRowSideIconOffsetDp(
     cellWidthDp: Float,
     iconSizeDp: Float,
@@ -211,7 +339,7 @@ internal fun calendarShiftLayout(availableHeight: Float, shiftCount: Int, fontSc
 internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolean,mode:CalendarEditMode,
     brush:String,rotationId:String,anchor:LocalDate?,rangeEnd:LocalDate?,modifier:Modifier,
     paintRequest:CalendarPaintRequest?=null,editSession:Long=0L,editProgress:State<Float>,animate:Boolean=true,onPaintConsumed:(Long)->Unit={},onClick:(LocalDate)->Unit,onPreview:(LocalDate)->Unit,longPressEnabled:Boolean=true,onLongClick:((LocalDate)->Unit)?=null,
-    previewData:CalendarGridPreview?=null,editingBottomInset:Dp=136.dp,hatchAnimatedSweep:Boolean=false,keepExtrasInEditMode:Boolean=false) {
+    previewData:CalendarGridPreview?=null,editingBottomInset:Dp=136.dp,hatchAnimatedSweep:Boolean=false,keepExtrasInEditMode:Boolean=false,hatchHeaderOffset:Dp=0.dp) {
     val days=previewData?.days ?: remember(month,ShiftRepository.appPreferences.weekStartMonday){getMonthGridDays(month,ShiftRepository.appPreferences.weekStartMonday)}
     val defs by if(previewData!=null)rememberUpdatedState(previewData.definitions.associateBy{it.id})
         else remember{derivedStateOf{ShiftRepository.shiftDefinitions.associateBy{it.id}}}
@@ -289,13 +417,22 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
     val paintExit=remember(editSession){Animatable(if(editing)1f else 0f)}
     val paintScope=rememberCoroutineScope()
     var paintJob by remember(editSession){mutableStateOf<Job?>(null)}
-    fun marksForRequest():Map<LocalDate,CalendarCellPaint> = affected.associateWith{date->
-        CalendarCellPaint(paintRequest!!.definitionId,data.firstOrNull{it.info.date==date}?.shifts.orEmpty()
-            .filter{it.first.shiftDefId==paintRequest.definitionId}.map{it.first.id}.toSet(),pressOrigins[date]?:Offset(.5f,.5f))
-    }
-    val visiblePainted=if(pendingPaint) {
-        if(paintRequest!!.definitionId.isBlank())painted-affected else painted+marksForRequest()
-    }else painted
+    fun marksForRequest(): Map<LocalDate, CalendarCellPaint> = affected.mapNotNull { date ->
+        val defId = paintRequest!!.definitionFor(date)
+        if (defId.isBlank()) null
+        else {
+            val ids = data.firstOrNull { it.info.date == date }?.shifts.orEmpty()
+                .filter { it.first.shiftDefId == defId }
+                .map { it.first.id }
+                .toSet()
+            date to CalendarCellPaint(defId, ids, pressOrigins[date] ?: Offset(.5f, .5f))
+        }
+    }.toMap()
+    val hasAnyPaint = pendingPaint && affected.any { paintRequest!!.definitionFor(it).isNotBlank() }
+    val visiblePainted = if (pendingPaint) {
+        val cleared = affected.filter { paintRequest!!.definitionFor(it).isBlank() }.toSet()
+        (painted - cleared) + marksForRequest()
+    } else painted
     val visiblePaintingDates=if(pendingPaint)affected else paintingDates
     LaunchedEffect(editing,editSession){
         if(editing)paintExit.snapTo(1f) else {
@@ -308,16 +445,16 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
     LaunchedEffect(paintRequest,editSession){
         if(pendingPaint){
             paintJob?.cancel()
-            paintReveal.snapTo(if(paintRequest!!.definitionId.isNotBlank()&&animate)0f else 1f)
-            painted=visiblePainted;paintingDates=affected;appliedPaintSequence=paintRequest.sequence
+            paintReveal.snapTo(if(hasAnyPaint&&animate)0f else 1f)
+            painted=visiblePainted;paintingDates=affected;appliedPaintSequence=paintRequest!!.sequence
             // This job belongs to the page, not the event: acknowledgement must not cancel it.
-            if(paintRequest.definitionId.isNotBlank()&&animate)
-                paintJob=paintScope.launch{paintReveal.animateTo(1f,tween(440,easing=CubicBezierEasing(.2f,0f,.2f,1f)))}
+            if(hasAnyPaint&&animate)
+                paintJob=paintScope.launch{paintReveal.animateTo(1f,tween(if(affected.size>1)620 else 440,easing=CubicBezierEasing(.2f,0f,.2f,1f)))}
             if(animate)onPaintConsumed(paintRequest.sequence)
         }
     }
-    val anchorReveal=remember(anchor,mode){Animatable(if(anchor!=null&&mode==CalendarEditMode.RANGE)0f else 1f)}
-    LaunchedEffect(anchor,mode){if(anchor!=null&&mode==CalendarEditMode.RANGE){anchorReveal.snapTo(0f);anchorReveal.animateTo(1f,tween(420,easing=FastOutSlowInEasing))}}
+    val anchorReveal=remember(anchor,mode){Animatable(if(anchor!=null&&(mode==CalendarEditMode.RANGE||mode==CalendarEditMode.ROTATION))0f else 1f)}
+    LaunchedEffect(anchor,mode){if(anchor!=null&&(mode==CalendarEditMode.RANGE||mode==CalendarEditMode.ROTATION)){anchorReveal.snapTo(0f);anchorReveal.animateTo(1f,tween(380,easing=FastOutSlowInEasing))}}
     // Retain both states through removal: metadata fades and contracts without dropping the shift.
     val extrasKey = data.flatMap { it.shifts }.associate {
         it.first.id to CalendarExtraState(it.first.overtimeHours, it.first.permissionHours, it.first.isTrasferta)
@@ -409,11 +546,14 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 val base=if(weekendCol)weekend else surface
                 return when {
                     date==todayDate->todayFill
-                    date==selection||date==anchor->lerp(base,brand,.1f)
+                    date==selection||date==anchor->lerp(base,brand,if(dark).18f else .11f)
                     else->base
                 }
             }
-            fun operationReveal(item:PaintedDay)=if(item.info.date in visiblePaintingDates){if(pendingPaint&&animate)0f else paintReveal.value}else 1f
+            fun operationReveal(item:PaintedDay)=if(item.info.date in visiblePaintingDates){
+                val raw=if(pendingPaint&&animate)0f else paintReveal.value
+                calendarPaintCellReveal(item.info.date,visiblePaintingDates,raw)
+            }else 1f
             fun cellBackground(item:PaintedDay):Color = cellPaint(item)?.let{
                 lerp(baseCellBackground(item),it,paintExit.value*operationReveal(item))
             }?:baseCellBackground(item)
@@ -490,48 +630,17 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     drawContext.canvas.restore()
                 }
             }
-            // One uninterrupted hatch lies above the backgrounds and below all labels/chips.
+            // One uninterrupted hatch starts above the week header and flows seamlessly across the month grid.
             if (editReveal > 0f) {
-                val baseHatchAlpha = if (dark) .065f else .048f
-                val hatchBaseColor = if (dark) Color.White else Color.Black
-                val step = dp(16f)
-                if (hatchAnimatedSweep && editReveal < 0.999f) {
-                    val span = (size.width + gridHeight).coerceAtLeast(1f)
-                    val travelX = (1f - editReveal) * dp(88f)
-                    var start = -gridHeight
-                    while (start < size.width) {
-                        val norm = ((start + gridHeight) / span).coerceIn(0f, 1f)
-                        val lineDelay = norm * 0.48f
-                        val lineT = ((editReveal - lineDelay) / 0.52f).coerceIn(0f, 1f)
-                        if (lineT > 0.005f) {
-                            val eased = lineT * lineT * (3f - 2f * lineT)
-                            val sx = start + travelX * (1f - eased)
-                            val x1 = sx + gridHeight
-                            val y1 = 0f
-                            val x2 = sx + gridHeight * (1f - eased)
-                            val y2 = gridHeight * eased
-                            // Expressive cobalt-tinted sweep as diagonal hatch bars fly in from outside,
-                            // relaxing seamlessly into the exact authentic subtle hatch when settled.
-                            val sweepGlow = kotlin.math.sin(eased * Math.PI.toFloat())
-                            val stripeColor = lerp(hatchBaseColor, brand, sweepGlow * 0.72f)
-                            val stripeAlpha = (baseHatchAlpha * eased + (if (dark) 0.16f else 0.13f) * sweepGlow).coerceAtMost(0.28f)
-                            drawLine(
-                                color = stripeColor.copy(alpha = stripeAlpha),
-                                start = Offset(x1, y1),
-                                end = Offset(x2, y2),
-                                strokeWidth = dp(.6f + .95f * sweepGlow),
-                            )
-                        }
-                        start += step
-                    }
-                } else {
-                    var start = -gridHeight
-                    while (start < size.width) {
-                        drawLine(hatchBaseColor.copy(alpha = baseHatchAlpha * editReveal), Offset(start, gridHeight),
-                            Offset(start + gridHeight, 0f), dp(.6f))
-                        start += step
-                    }
-                }
+                val headerOffsetPx = hatchHeaderOffset.toPx()
+                drawCalendarEditHatch(
+                    editReveal = editReveal,
+                    dark = dark,
+                    brand = brand,
+                    totalHeight = gridHeight + headerOffsetPx,
+                    yOffset = headerOffsetPx,
+                    animatedSweep = hatchAnimatedSweep,
+                )
             }
             data.forEachIndexed{index,item->
                 val row=index/7;val isBottomRow=row==totalRows-1
@@ -546,8 +655,12 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     hasBell = item.onCall || previousBells.contains(date),
                     hasCycleMarker = cycle != null,
                 )
-                // Leave distinct lanes for the date, cycle badge and on-call bell without ever pushing the bell down.
-                val dateCenter=if(cycle!=null && !bellLayout.cycleMarkerOnLeft)center-dp(2f)else center
+                // Keep distinct lanes for the date, M3 Expressive rotation pill, and on-call bell without pushing the bell down.
+                val dateCenter=when {
+                    cycle!=null && !bellLayout.cycleMarkerOnLeft -> center-dp(3.5f)
+                    cycle!=null && bellLayout.cycleMarkerOnLeft -> center+dp(1f)
+                    else -> center
+                }
                 val erasingAnchor=periodAnchor&&brush=="eraser"
                 val bellAnchorCue=periodAnchor&&brush=="bell"
                 val eraseCueFill=Color(palette.danger.fill)
@@ -561,17 +674,20 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 val cellFill=cellBackground(item)
                 val annotationBackdrop=cellFill
                 if(chosen){
-                    // Stroke sits fully inside the rounded cell, with the same gap on every side.
-                    val focusInset=inset+dp(2.4f)
-                    val focusRadius=dp(7.6f-2f*editReveal)
+                    // Material 3 Expressive focus frame: sits cleanly inside the rounded cell perimeter
+                    // with generous clearance around the date row, holiday border, and cycle `1` pill.
+                    val focusInset=inset+dp(0.9f)
+                    val focusRadius=dp(9.1f)
+                    val isAnchorStroke=(periodAnchor || (editing && mode==CalendarEditMode.ROTATION && date==anchor))
+                    val strokeAlpha=if(isAnchorStroke) (.45f + .55f * anchorReveal.value) else 1f
                     val focusInk=when{
                         erasingAnchor -> readablePigment(cellFill,ColorNegative)
                         bellAnchorCue -> readablePigment(cellFill,Color(palette.onCall.ink))
                         else -> readableIndicator(cellFill,brandInk)
-                    }
+                    }.copy(alpha=strokeAlpha)
                     drawRoundRect(focusInk,Offset(x+focusInset,y+focusInset),
                         Size(cellWidth-focusInset*2,cellHeight-focusInset*2),CornerRadius(focusRadius),
-                        style=Stroke(dp(if(erasingAnchor)1f else 1.15f)))
+                        style=Stroke(dp(if(erasingAnchor)1.25f else 1.55f)))
                 }
                 if(today&&!periodAnchor)drawRoundRect(brand,Offset(dateCenter-dp(10f),y+dp(3f)),Size(dp(20f),dp(20f)),CornerRadius(dp(5f)))
                 if(periodAnchor){
@@ -652,17 +768,30 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     arrow(left+travel,1f);arrow(right-travel,-1f)
                 }
                 cycle?.let{number->
-                    // Five dp of inset keeps the complete badge inside the selection stroke;
-                    // if this exact cell has an on-call bell, place the cycle badge on the opposite side
-                    // so the bell stays rock-solid on its date row.
-                    val markerX=if(bellLayout.cycleMarkerOnLeft) x+dp(10f) else x+cellWidth-dp(10f)
-                    val markerY=y+dp(9f)
-                    drawCircle(brand.copy(alpha=.20f),dp(5f),Offset(markerX,markerY))
                     val digits=number.toString()
-                    // Fit long-running cycles too, without expanding into the date or border.
-                    paint.textSize=dp(8f)*fontScale
-                    val fit=(dp(8f)/paint.measureText(digits)).coerceAtMost(1f)
-                    label(digits,markerX,markerY,8f*fit,brandInk,true,optical=true)
+                    val cycleLayout=calendarCycleMarkerLayout(
+                        cellWidthDp=cellWidth/px,
+                        cycleMarkerOnLeft=bellLayout.cycleMarkerOnLeft,
+                        digitCount=digits.length,
+                    )
+                    val markerX=x+dp(cycleLayout.centerXDp)
+                    val markerY=y+dp(cycleLayout.centerYDp)
+                    val pillW=dp(cycleLayout.widthDp)
+                    val pillH=dp(cycleLayout.heightDp)
+                    val pillTopLeft=Offset(markerX-pillW/2f,markerY-pillH/2f)
+                    val pillCorner=CornerRadius(dp(cycleLayout.cornerRadiusDp))
+                    val pillReveal=if(number==1)(.35f + .65f*anchorReveal.value) else 1f
+                    if(number==1){
+                        drawRoundRect(brand.copy(alpha=pillReveal),pillTopLeft,Size(pillW,pillH),pillCorner)
+                    }else{
+                        drawRoundRect(brand.copy(alpha=(if(dark).28f else .16f)*pillReveal),pillTopLeft,Size(pillW,pillH),pillCorner)
+                        drawRoundRect(brandInk.copy(alpha=.35f*pillReveal),pillTopLeft,Size(pillW,pillH),pillCorner,style=Stroke(dp(.65f)))
+                    }
+                    // Fit long-running cycles cleanly inside the Expressive pill without touching the frame.
+                    paint.textSize=dp(7.8f)*fontScale
+                    val fit=(dp(cycleLayout.widthDp-3.2f)/paint.measureText(digits)).coerceAtMost(1f)
+                    val numColor=(if(number==1)onBrand else readableIndicator(cellFill,brandInk)).copy(alpha=pillReveal)
+                    label(digits,markerX,markerY,7.8f*fit,numColor,true,optical=true)
                 }
                 val bellAlpha=bellWeight
                 if(bellAlpha>0){

@@ -557,9 +557,11 @@ internal fun GesturePractice(
         }
         change(nextState)
         paintSequence++
-        paintRequest = if (!erased && mode == CalendarEditMode.ROTATION) {
-            val definitionId = cycle.daySequence[(index - first) % cycle.daySequence.size]
-            CalendarPaintRequest(dates[index], definitionId, paintSequence)
+        paintRequest = if (!erased && mode == CalendarEditMode.ROTATION && cycle.daySequence.isNotEmpty()) {
+            val perDate = (first..index).associate { i ->
+                dates[i] to cycle.daySequence[(i - first) % cycle.daySequence.size]
+            }
+            CalendarPaintRequest(dates[first], cycle.daySequence.first(), paintSequence, dates[index], perDate)
         } else {
             CalendarPaintRequest(dates[first], if (erased) "" else brush, paintSequence, dates[index])
         }
@@ -863,34 +865,7 @@ internal fun GesturePractice(
                     }
                 }
                 val clampedScale = fontScale.coerceIn(1f, 1.20f)
-                val headerRowHeight = if (requireEditUnlock) (22f * clampedScale).dp else Dp.Unspecified
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (requireEditUnlock) Modifier.height(headerRowHeight) else Modifier)
-                ) {
-                    dates.take(7).forEach { date ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .then(if (requireEditUnlock) Modifier.fillMaxHeight() else Modifier)
-                                .background(if (date.dayOfWeek.value >= 6) CalendarWeekend else CalendarSurface)
-                                .then(if (requireEditUnlock) Modifier else Modifier.padding(vertical = 4.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = date.format(DateTimeFormatter.ofPattern("EEEEE", Locale.ITALIAN)).uppercase(Locale.ITALIAN),
-                                color = if (date.dayOfWeek.value >= 6) BrandInk else TextSecondary,
-                                fontSize = 10.5.sp,
-                                lineHeight = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
+                val headerRowHeight = if (requireEditUnlock) (22f * clampedScale).dp else 24.dp
                 val gridHeight = if (requireEditUnlock) {
                     // Exact 158dp (+22dp header = 180dp total, 1:1 with PinnedRealTurniSyncStage across all fontScales!)
                     // Gives 79dp/row so full 12dp +1h, TR, and +1h|TR bands render crisply in both Normal & Edit modes.
@@ -906,6 +881,51 @@ internal fun GesturePractice(
                         spring(.92f, 240f),
                         label = "practiceGridHeight"
                     ).value
+                }
+                val practiceHeaderSurface = CalendarSurface
+                val practiceHeaderWeekend = CalendarWeekend
+                val practiceDarkTheme = TurniThemeState.dark
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(headerRowHeight)
+                        .drawBehind {
+                            drawRect(practiceHeaderSurface)
+                            val cellW = size.width / 7f
+                            dates.take(7).forEachIndexed { col, date ->
+                                if (date.dayOfWeek.value >= 6) {
+                                    drawRect(practiceHeaderWeekend, Offset(col * cellW, 0f), Size(cellW, size.height))
+                                }
+                            }
+                            drawCalendarEditHatch(
+                                editReveal = editProgress.value,
+                                dark = practiceDarkTheme,
+                                brand = brandCol,
+                                totalHeight = size.height + gridHeight.toPx(),
+                                yOffset = 0f,
+                                animatedSweep = requireEditUnlock,
+                            )
+                        }
+                ) {
+                    dates.take(7).forEach { date ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = date.format(DateTimeFormatter.ofPattern("EEEEE", Locale.ITALIAN)).uppercase(Locale.ITALIAN),
+                                color = if (date.dayOfWeek.value >= 6) BrandInk else TextSecondary,
+                                fontSize = 10.5.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
                 Box(Modifier.fillMaxWidth().height(gridHeight)) {
                     NativeMonthGrid(
@@ -994,7 +1014,8 @@ internal fun GesturePractice(
                         },
                         previewData = preview, editingBottomInset = 0.dp,
                         hatchAnimatedSweep = requireEditUnlock,
-                        keepExtrasInEditMode = requireEditUnlock
+                        keepExtrasInEditMode = requireEditUnlock,
+                        hatchHeaderOffset = headerRowHeight,
                     )
                     if (showGuide && editing && !isAdvancing && coach.target.dayIndex != null) {
                         PracticeGridTargetOverlay(

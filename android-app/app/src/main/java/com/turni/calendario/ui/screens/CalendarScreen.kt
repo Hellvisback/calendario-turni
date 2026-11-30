@@ -19,6 +19,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -221,9 +222,13 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                 }else{
                     if(rotationId!=rotation.id)rotationId=rotation.id
                     if(anchor==null||date.isBefore(anchor)){anchor=date}else{
-                        val offset=ChronoUnit.DAYS.between(anchor,date).toInt()
-                        ShiftRepository.applyRotation(rotation.id,anchor!!,offset+1)
-                        rotation.daySequence.takeIf{it.isNotEmpty()}?.let{paintDay(date,it[offset%it.size])}
+                        val startDate=anchor!!
+                        val offset=ChronoUnit.DAYS.between(startDate,date).toInt()
+                        ShiftRepository.applyRotation(rotation.id,startDate,offset+1)
+                        rotation.daySequence.takeIf{it.isNotEmpty()}?.let{seq->
+                            val perDate=(0..offset).associate{i->startDate.plusDays(i.toLong()) to seq[i%seq.size]}
+                            paintRequest=CalendarPaintRequest(startDate,seq.first(),nextPaintSequence(),date,perDate)
+                        }
                         anchor=null;feedback=ActionFeedback("Rotazione applicata",false)
                     }
                 }
@@ -307,21 +312,42 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                 }) {
                 // Precomposed neighbors: header + grid slide together as one seamless card.
                 val days=if(ShiftRepository.appPreferences.weekStartMonday)listOf("L","M","M","G","V","S","D")else listOf("D","L","M","M","G","V","S")
+                val weekHeaderBg=CalendarSurface;val weekHeaderWeekendBg=CalendarWeekend;val weekHeaderBrand=ObsidianPrimary;val weekHeaderDark=TurniThemeState.dark
+                val weekStartMon=ShiftRepository.appPreferences.weekStartMonday
                 for(delta in -1..1) {
                     key(month.plusMonths(delta.toLong())) {
+                    var gridHeightPx by remember { mutableStateOf(0f) }
+                    val gridBottomInsetPx=with(LocalDensity.current){136.dp.toPx()}
                     Column(Modifier.fillMaxSize().graphicsLayer{translationX=delta*width+drag.value}) {
-                        Row(Modifier.fillMaxWidth().height(28.dp).background(CalendarSurface),verticalAlignment=Alignment.CenterVertically){
-                            days.forEachIndexed { index, day ->
-                                val weekend = if (ShiftRepository.appPreferences.weekStartMonday) index >= 5 else index == 0 || index == 6
-                                Box(Modifier.weight(1f).fillMaxHeight().background(if (weekend) CalendarWeekend else CalendarSurface),
-                                    contentAlignment=Alignment.Center) {
+                        Row(
+                            Modifier.fillMaxWidth().height(28.dp).drawBehind{
+                                drawRect(weekHeaderBg)
+                                val cellW=size.width/7f
+                                for(column in 0 until 7){
+                                    val isWknd=if(weekStartMon)column>=5 else column==0||column==6
+                                    if(isWknd)drawRect(weekHeaderWeekendBg,Offset(column*cellW,0f),Size(cellW,size.height))
+                                }
+                                val reveal=if(delta==0)editProgress.value else if(editing)1f else 0f
+                                val visibleGridH=(gridHeightPx-gridBottomInsetPx*reveal).coerceAtLeast(0f)
+                                drawCalendarEditHatch(
+                                    editReveal=reveal,
+                                    dark=weekHeaderDark,
+                                    brand=weekHeaderBrand,
+                                    totalHeight=size.height+visibleGridH,
+                                    yOffset=0f,
+                                )
+                            },
+                            verticalAlignment=Alignment.CenterVertically
+                        ){
+                            days.forEachIndexed { _, day ->
+                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment=Alignment.Center) {
                                     Text(day,color=TextSecondary,fontSize=12.sp,textAlign=TextAlign.Center)
                                 }
                             }
                         }
                         // Keep the callback present: nullable branches here replace the page and its wave state.
                         NativeMonthGrid(month.plusMonths(delta.toLong()),selectedDate,editing,if(eraseAnchor!=null||bellAnchor!=null||rangeGesture!=null)CalendarEditMode.RANGE else mode,when{eraseAnchor!=null->"eraser";bellAnchor!=null->"bell";else->brush},rotationId,eraseAnchor?:bellAnchor?:anchor,if(eraseAnchor!=null||bellAnchor!=null)null else rangeEnd,
-                            Modifier.weight(1f).fillMaxWidth(),
+                            Modifier.weight(1f).fillMaxWidth().onSizeChanged{gridHeightPx=it.height.toFloat()},
                             paintRequest=paintRequest,editSession=editSession,editProgress=editProgress,animate=delta==0,onPaintConsumed={sequence->if(paintRequest?.sequence==sequence)paintRequest=null},onClick={dayClick(it)},onPreview={if(editing&&mode==CalendarEditMode.RANGE&&anchor!=null&&editTool!="eraser"&&editTool!="bell")rangeEnd=it},
                             longPressEnabled=editing&&(editTool=="eraser"||editTool=="bell"||mode==CalendarEditMode.REPLACE||mode==CalendarEditMode.ADD),onLongClick={date->
                                 if(editTool=="eraser"){
@@ -334,7 +360,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                                     rangeGesture=mode;anchor=date;rangeEnd=null;eraseAnchor=null;bellAnchor=null
                                     feedback=ActionFeedback(if(mode==CalendarEditMode.ADD)"Inizio selezionato · aggiungi turni fino all’ultimo giorno" else "Inizio selezionato · tocca l’ultimo giorno del periodo")
                                 }
-                            })
+                            },hatchHeaderOffset=28.dp)
                     }
                     }
                 }

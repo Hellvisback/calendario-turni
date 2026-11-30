@@ -5,8 +5,10 @@ import com.turni.calendario.model.ReperibilitaMode
 import com.turni.calendario.repository.DatabaseSnapshot
 import com.turni.calendario.repository.ShiftRepository
 import com.turni.calendario.sync.DatabaseRestore
+import com.turni.calendario.ui.screens.calendarCycleMarkerLayout
 import com.turni.calendario.ui.screens.calendarNeedsSelectiveEraser
 import com.turni.calendario.ui.screens.calendarPeriodContains
+import com.turni.calendario.ui.screens.calendarPaintCellReveal
 import com.turni.calendario.ui.screens.calendarPaintDates
 import com.turni.calendario.ui.screens.CalendarPaintRequest
 import com.turni.calendario.ui.screens.rotationCycleNumber
@@ -87,5 +89,45 @@ class CalendarEditInteractionTest {
             assertTrue(ShiftRepository.undo())
             assertTrue(ShiftRepository.calendarShifts.isEmpty())
         } finally {DatabaseRestore.apply(original)}
+    }
+
+    @Test fun rotationPaintRequestTracksPerDateDefinitionsAndStaggersReveal() {
+        val d0 = start
+        val d1 = start.plusDays(1)
+        val d2 = start.plusDays(2)
+        val request = CalendarPaintRequest(
+            date = d0,
+            definitionId = "MAT",
+            sequence = 7L,
+            endDate = d2,
+            perDateDefinitions = mapOf(d0 to "MAT", d1 to "POM", d2 to "NOT"),
+        )
+        val visible = listOf(d0.minusDays(1), d0, d1, d2, d2.plusDays(1))
+        val dates = calendarPaintDates(request, visible)
+        assertEquals(setOf(d0, d1, d2), dates)
+        assertEquals("MAT", request.definitionFor(d0))
+        assertEquals("POM", request.definitionFor(d1))
+        assertEquals("NOT", request.definitionFor(d2))
+
+        val r0 = calendarPaintCellReveal(d0, dates, 0.45f)
+        val r1 = calendarPaintCellReveal(d1, dates, 0.45f)
+        val r2 = calendarPaintCellReveal(d2, dates, 0.45f)
+        assertTrue(r0 > r1 && r1 >= r2)
+        assertEquals(1f, calendarPaintCellReveal(d0, dates, 1f), .001f)
+        assertEquals(1f, calendarPaintCellReveal(d1, dates, 1f), .001f)
+        assertEquals(1f, calendarPaintCellReveal(d2, dates, 1f), .001f)
+    }
+
+    @Test fun cycleMarkerPillClearsSelectionStrokeAndDateRowOnNarrowCells() {
+        val cellWidthDp = 46.85f
+        val rightPill = calendarCycleMarkerLayout(cellWidthDp, cycleMarkerOnLeft = false, digitCount = 1)
+        assertTrue(rightPill.centerYDp - rightPill.heightDp / 2f >= 7.0f)
+        assertTrue(rightPill.centerXDp + rightPill.widthDp / 2f <= cellWidthDp - 4.5f)
+        assertTrue(rightPill.centerXDp - rightPill.widthDp / 2f >= cellWidthDp * 0.5f + 5.0f)
+
+        val leftPill = calendarCycleMarkerLayout(cellWidthDp, cycleMarkerOnLeft = true, digitCount = 1)
+        assertTrue(leftPill.centerYDp - leftPill.heightDp / 2f >= 7.0f)
+        assertTrue(leftPill.centerXDp - leftPill.widthDp / 2f >= 4.5f)
+        assertTrue(leftPill.centerXDp + leftPill.widthDp / 2f <= cellWidthDp * 0.5f - 7.5f)
     }
 }
