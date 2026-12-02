@@ -249,11 +249,13 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
             detentState.hitInCurrentDrag = false
         }
         runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-        if (activeChapterForProgress(progressProvider()) == 2 && target != 2) persistWorkName()
+        if (activeChapterForProgress(progressProvider()) == 1 && target != 1) persistWorkName()
         scope.launch {
+            val dist = abs(target - progressProvider()).coerceAtLeast(0.6f)
+            val durationMs = (920f * dist).roundToInt().coerceIn(880, 1550)
             scrollState.animateScrollTo(
                 value = chapterAnchors[target].roundToInt(),
-                animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
             )
         }
     }
@@ -406,13 +408,13 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                     brandLogoMotion.trigger(640)
                 }
 
-                // When keyboard opens on Chapter 2, smoothly bring "Il tuo lavoro" directly below the compact bar
+                // When keyboard opens on Chapter 1 (Lavoro), smoothly bring "Il tuo lavoro" directly below the compact bar
                 LaunchedEffect(imeVisible) {
                     if (imeVisible) {
                         val p = progressProvider()
-                        if (p in 1.4f..2.6f) {
-                            val targetY = (chapterTops[2] - compactStagePx).roundToInt().coerceAtLeast(0)
-                            scrollState.animateScrollTo(targetY, tween(220, easing = FastOutSlowInEasing))
+                        if (p in 0.4f..1.6f) {
+                            val targetY = (chapterTops[1] - compactStagePx).roundToInt().coerceAtLeast(0)
+                            scrollState.animateScrollTo(targetY, tween(240, easing = FastOutSlowInEasing))
                         }
                     }
                 }
@@ -579,9 +581,10 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
 
-                            Spacer(Modifier.height(36.dp))
+                            val gap01 = (stableViewportHeight * 0.34f).coerceIn(190.dp, 280.dp)
+                            Spacer(Modifier.height(gap01))
 
-                            // ─── CHAPTER 1: Style & Live Details ─────────────────────────────────
+                            // ─── CHAPTER 1: Work & Shift Models ──────────────────────────────────
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -605,49 +608,8 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                         ScrollyPrimaryButton(
                                             label = "Continua",
                                             icon = "chevron-down",
-                                            onClick = { scrollToChapter(2) },
-                                        )
-                                    },
-                                ) {
-                                    ScrollyChapterTitle(
-                                        title = "Scegli il tuo stile",
-                                        subtitle = "Tocca colori, settimana e orario: il calendario sopra cambia subito.",
-                                    )
-                                    Chapter1StyleControlsHost(progressProvider = progressProvider)
-                                }
-                            }
-
-                            Spacer(Modifier.height(36.dp))
-
-                            // ─── CHAPTER 2: Work & Shift Models ──────────────────────────────────
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = minChapterBodyHeight)
-                                    .graphicsLayer {
-                                        alpha = 1f - smoothRange(progressProvider(), 2.36f, 2.74f)
-                                    }
-                                    .onPlaced { coords ->
-                                        if (!imeVisible) {
-                                            val y = coords.positionInParent().y
-                                            if (abs(chapterTops[2] - y) > 0.5f) {
-                                                chapterTops[2] = y
-                                                recomputeAnchors()
-                                            }
-                                        }
-                                    },
-                            ) {
-                                ScrollyChapterSheet(
-                                    minHeight = minChapterBodyHeight,
-                                    topPadding = 14.dp + extraViewportDp * 0.08f,
-                                    bottomPadding = sheetBottomPad,
-                                    itemSpacing = sheetItemGap,
-                                    bottomContent = {
-                                        ScrollyPrimaryButton(
-                                            label = "Continua alla prova",
-                                            icon = "chevron-down",
                                             enabled = name.isNotBlank(),
-                                            onClick = { scrollToChapter(3) },
+                                            onClick = { scrollToChapter(2) },
                                         )
                                     },
                                 ) {
@@ -833,7 +795,50 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
 
-                            Spacer(Modifier.height(56.dp))
+                            val gap12 = (stableViewportHeight * 0.36f).coerceIn(200.dp, 290.dp)
+                            Spacer(Modifier.height(gap12))
+
+                            // ─── CHAPTER 2: Style & Live Details ─────────────────────────────────
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = minChapterBodyHeight)
+                                    .graphicsLayer {
+                                        alpha = 1f - smoothRange(progressProvider(), 2.36f, 2.74f)
+                                    }
+                                    .onPlaced { coords ->
+                                        if (!imeVisible) {
+                                            val y = coords.positionInParent().y
+                                            if (abs(chapterTops[2] - y) > 0.5f) {
+                                                chapterTops[2] = y
+                                                recomputeAnchors()
+                                            }
+                                        }
+                                    },
+                            ) {
+                                ScrollyChapterSheet(
+                                    minHeight = minChapterBodyHeight,
+                                    topPadding = 14.dp + extraViewportDp * 0.08f,
+                                    bottomPadding = sheetBottomPad,
+                                    itemSpacing = sheetItemGap,
+                                    bottomContent = {
+                                        ScrollyPrimaryButton(
+                                            label = "Continua alla prova",
+                                            icon = "chevron-down",
+                                            onClick = { scrollToChapter(3) },
+                                        )
+                                    },
+                                ) {
+                                    ScrollyChapterTitle(
+                                        title = "Scegli il tuo stile",
+                                        subtitle = "Tocca colori, settimana e orario: il calendario sopra cambia subito.",
+                                    )
+                                    Chapter2StyleControlsHost(progressProvider = progressProvider)
+                                }
+                            }
+
+                            val gap23 = (stableViewportHeight * 0.16f).coerceIn(96.dp, 148.dp)
+                            Spacer(Modifier.height(gap23))
 
                             // ─── CHAPTER 3: Real Hands-On Interactive Practice ───────────────────
                             // Magnetic scroll detent pauses here; user taps "Modifica turni" to morph
@@ -949,8 +954,8 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
 
-                            // Tight clearance so Chapter 4 follows crisply behind Chapter 3 and lands flush below stage
-                            Spacer(Modifier.height((stageHeightDp - 36.dp).coerceAtLeast(148.dp)))
+                            // Breathable clearance so Chapter 4 follows cleanly behind Chapter 3 and lands flush below stage
+                            Spacer(Modifier.height((stageHeightDp + 24.dp).coerceAtLeast(200.dp)))
 
                             // ─── CHAPTER 4: Grand Finale with Liquid-Metaball TurniDock ──────────
                             Box(
@@ -1140,7 +1145,7 @@ private fun ScrollyStepSyncAndBackHandler(
 
     LaunchedEffect(activeChapter, restoredInitialStep) {
         if (restoredInitialStep) {
-            if (previousChapter == 2 && activeChapter != 2) {
+            if (previousChapter == 1 && activeChapter != 1) {
                 onLeaveWorkChapter()
             }
             previousChapter = activeChapter
@@ -1174,10 +1179,10 @@ private fun GesturePracticeHost(
             !scrollState.isScrollInProgress && progressProvider() in 2.60f..3.38f
         }
     }
-    // Only observe appPreferences when approaching Chapter 3 so Chapter 1 Lun/Dom & 24h/12h toggles
+    // Only observe appPreferences when approaching Chapter 3 so Chapter 2 (Stile) Lun/Dom & 24h/12h toggles
     // NEVER trigger offscreen recompositions of GesturePractice / NativeMonthGrid!
     val nearCh3 by remember(progressProvider) {
-        derivedStateOf { progressProvider() >= 2.15f }
+        derivedStateOf { progressProvider() >= 2.45f }
     }
     var latchedMonday by remember { mutableStateOf(ShiftRepository.appPreferences.weekStartMonday) }
     var latched24h by remember { mutableStateOf(ShiftRepository.appPreferences.timeFormat24h) }
@@ -1238,11 +1243,11 @@ private fun Chapter4SetupOptionsHost(
 }
 
 @Composable
-private fun Chapter1StyleControlsHost(progressProvider: () -> Float) {
+private fun Chapter2StyleControlsHost(progressProvider: () -> Float) {
     val prefs = ShiftRepository.appPreferences
-    val inCh1 by remember(progressProvider) { derivedStateOf { progressProvider() in 0.72f..1.45f } }
+    val inCh2 by remember(progressProvider) { derivedStateOf { progressProvider() in 1.72f..2.45f } }
     var entranceKey by remember { mutableIntStateOf(0) }
-    LaunchedEffect(inCh1) { if (inCh1) entranceKey++ }
+    LaunchedEffect(inCh2) { if (inCh2) entranceKey++ }
     ScrollyStyleControlsCard(
         weekStartMonday = prefs.weekStartMonday,
         timeFormat24h = prefs.timeFormat24h,
@@ -1554,7 +1559,7 @@ private fun ScrollyProgressHeader(
     locked: Boolean = false,
     onJumpTo: (Int) -> Unit,
 ) {
-    val labels = remember { listOf("Inizio", "Stile", "Lavoro", "Prova", "Pronto") }
+    val labels = remember { listOf("Inizio", "Lavoro", "Stile", "Prova", "Pronto") }
     val trackColor = ObsidianSurfaceContainer
     val fillColor = ObsidianPrimary
     val activeChapter by remember(progressProvider) {

@@ -26,9 +26,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -382,7 +384,7 @@ internal fun PinnedRealTurniSyncStage(
             weekReorderAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 620,
+                    durationMillis = 820,
                     easing = LinearEasing,
                 ),
             )
@@ -397,7 +399,7 @@ internal fun PinnedRealTurniSyncStage(
         if (prev24h != timeFormat24h) {
             prev24h = timeFormat24h
             timeRippleAnim.snapTo(0f)
-            timeRippleAnim.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = 320f))
+            timeRippleAnim.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 210f))
         }
     }
 
@@ -406,7 +408,7 @@ internal fun PinnedRealTurniSyncStage(
         if (prevDark != dark) {
             prevDark = dark
             themeBreathAnim.snapTo(0f)
-            themeBreathAnim.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 340f))
+            themeBreathAnim.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = 220f))
         }
     }
 
@@ -420,21 +422,21 @@ internal fun PinnedRealTurniSyncStage(
         spotlightJob?.cancel()
         spotlightJob = scope.launch {
             featureSpotlightAnim.snapTo(0f)
-            featureSpotlightAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
-            delay(if (userInitiated) 520L else 680L)
-            featureSpotlightAnim.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+            featureSpotlightAnim.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+            delay(if (userInitiated) 680L else 860L)
+            featureSpotlightAnim.animateTo(0f, tween(380, easing = FastOutSlowInEasing))
             if (spotlightFeature == feature) spotlightFeature = null
         }
     }
 
     // Subtle one-shot automatic spotlight connecting the red holiday square (e.g. Sunday 6)
-    // with the "[6] Festa" badge once the user lands on Chapter 1 — zero extra text needed!
-    val settledOnCh1 by remember(progressProvider) {
-        derivedStateOf { progressProvider() in 0.92f..1.18f }
+    // with the "[6] Festa" badge once the user lands on Chapter 2 (Stile) — zero extra text needed!
+    val settledOnCh2 by remember(progressProvider) {
+        derivedStateOf { progressProvider() in 1.92f..2.18f }
     }
-    LaunchedEffect(settledOnCh1) {
-        if (settledOnCh1 && !holidayAutoHintPlayed && !userTappedBadge) {
-            delay(620L)
+    LaunchedEffect(settledOnCh2) {
+        if (settledOnCh2 && !holidayAutoHintPlayed && !userTappedBadge) {
+            delay(760L)
             if (!holidayAutoHintPlayed && !userTappedBadge) {
                 holidayAutoHintPlayed = true
                 pulseStageFeature("holiday", userInitiated = false)
@@ -454,11 +456,11 @@ internal fun PinnedRealTurniSyncStage(
     }
 
     // Smooth GPU color cross-fades for theme transitions — stored as State<Color> (NO `by` delegate!)
-    // so reading `.value` inside Canvas/drawBehind produces ZERO recompositions during the 220ms fade!
-    val animBgState = animateColorAsState(ObsidianBackground, tween(200, easing = FastOutSlowInEasing), label = "stageBg")
-    val animSurfaceState = animateColorAsState(CalendarSurface, tween(200, easing = FastOutSlowInEasing), label = "stageSurf")
-    val animWeekendState = animateColorAsState(CalendarWeekend, tween(200, easing = FastOutSlowInEasing), label = "stageWknd")
-    val animTodayFillState = animateColorAsState(CalendarToday, tween(200, easing = FastOutSlowInEasing), label = "stageToday")
+    // so reading `.value` inside Canvas/drawBehind produces ZERO recompositions during the 320ms fade!
+    val animBgState = animateColorAsState(ObsidianBackground, tween(320, easing = FastOutSlowInEasing), label = "stageBg")
+    val animSurfaceState = animateColorAsState(CalendarSurface, tween(320, easing = FastOutSlowInEasing), label = "stageSurf")
+    val animWeekendState = animateColorAsState(CalendarWeekend, tween(320, easing = FastOutSlowInEasing), label = "stageWknd")
+    val animTodayFillState = animateColorAsState(CalendarToday, tween(320, easing = FastOutSlowInEasing), label = "stageToday")
 
     // Pre-allocated native drawing tools (zero per-frame allocations)
     val mediumTypeface = remember { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
@@ -1282,10 +1284,10 @@ internal fun PinnedRealTurniSyncStage(
                                 )
                             }
 
-                            // Keep Chapter 0->1 exploded shift tiles AND flying detail badges unclipped
+                            // Keep Ch0->Ch1 exploded shift tiles AND Ch1->Ch2 flying detail badges unclipped
                             // ABOVE the calendar card border (so the card rim NEVER slices across floating tiles
-                            // or inbound badges!); once settled (p >= 0.97f), clip inside card for Lun <-> Dom reorder.
-                            val clipOverlayElements = progress >= 0.97f
+                            // or inbound badges!); once settled at Ch2 Stile (p >= 1.96f), clip inside card for Lun <-> Dom reorder.
+                            val clipOverlayElements = progress >= 1.96f
                             if (!clipOverlayElements) {
                                 drawContext.canvas.restore()
                                 drawRoundRect(
@@ -1947,107 +1949,83 @@ internal fun PinnedRealTurniSyncStage(
                                 }
                             }
 
-                            // Chapter 2 Compact Authentic TurniSync Shift Tiles Strip
-                            val shownCount = activeModels.size.coerceAtMost(5)
-                            val extraCount = (activeModels.size - 5).coerceAtLeast(0)
-                            val stripTileHeight = (32f * fontScale.coerceIn(1f, 1.22f)).dp
+                            // Chapter 1 (Lavoro) Narrow Centered Authentic Shift Carousel
+                            val stripTileW = (43f * fontScale.coerceIn(1f, 1.16f)).dp
+                            val stripTileH = (30f * fontScale.coerceIn(1f, 1.20f)).dp
+                            val carouselScrollState = rememberScrollState()
                             Row(
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .wrapContentWidth(Alignment.CenterHorizontally)
+                                    .widthIn(max = maxWidth)
                                     .graphicsLayer {
                                         val r = evaluateCalendarStageLayers(progressProvider()).paletteStripReveal
                                         alpha = r
                                         translationY = 12f * density * (1f - r)
-                                        scaleX = 0.96f + 0.04f * r
-                                        scaleY = 0.96f + 0.04f * r
+                                        scaleX = 0.95f + 0.05f * r
+                                        scaleY = 0.95f + 0.05f * r
                                     }
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(ObsidianSurface)
-                                    .border(1.dp, ObsidianBorder.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                    .border(0.85.dp, ObsidianBorder.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
+                                    .horizontalScroll(carouselScrollState)
+                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                repeat(shownCount) { idx ->
+                                val tileCount = activeModels.size
+                                repeat(tileCount) { idx ->
                                     val tone = tileTones[idx % tileTones.size]
-                                    val tileAlpha = if (hasUserModels) 1f else 0.88f
-                                    val tileWidthMod = if (shownCount == 5 && extraCount == 0) {
-                                        Modifier.weight(1f)
-                                    } else {
-                                        Modifier.widthIn(min = 52.dp, max = 64.dp).weight(1f, fill = false)
-                                    }
-                                    Box(
-                                        modifier = tileWidthMod
-                                            .height(stripTileHeight)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(tone.timeFill.copy(alpha = tileAlpha))
-                                            .dynamicPressClickable(enabled = interactive && paletteInteractive, pressScale = 0.91f, passThroughWhenDisabled = true) {
-                                                workChipMotion.trigger(460)
-                                            },
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxSize()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .weight(1f)
-                                                    .background(tone.codeFill.copy(alpha = tileAlpha)),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = compactCodes[idx % compactCodes.size],
-                                                    color = tone.codeInk,
-                                                    fontSize = 9.5.sp,
-                                                    lineHeight = 10.sp,
-                                                    fontWeight = FontWeight.Black,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .weight(1f),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = startLabels[idx % startLabels.size],
-                                                    color = tone.timeInk,
-                                                    fontSize = 8.sp,
-                                                    lineHeight = 9.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.CenterStart)
-                                                .padding(start = 2.dp)
-                                                .width(1.8.dp)
-                                                .height(stripTileHeight - 10.dp)
-                                                .clip(RoundedCornerShape(1.dp))
-                                                .background(tone.accent.copy(alpha = tileAlpha)),
-                                        )
-                                    }
-                                }
-                                if (extraCount > 0) {
                                     Box(
                                         modifier = Modifier
-                                            .height(stripTileHeight)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(ObsidianSurfaceContainer)
-                                            .padding(horizontal = 6.dp),
+                                            .width(stripTileW)
+                                            .height(stripTileH)
+                                            .graphicsLayer {
+                                                val raw = evaluateCalendarStageLayers(progressProvider()).paletteStripReveal
+                                                val delay = (idx.coerceAtMost(6)) * 0.06f
+                                                val localR = ((raw - delay) / (1f - delay).coerceAtLeast(0.35f)).coerceIn(0f, 1f)
+                                                alpha = localR
+                                                translationY = 8f * density * (1f - localR)
+                                                val s = 0.90f + 0.10f * localR
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(tone.codeFill)
+                                            .dynamicPressClickable(
+                                                enabled = interactive && paletteInteractive,
+                                                pressScale = 0.91f,
+                                                passThroughWhenDisabled = true,
+                                            ) {
+                                                workChipMotion.trigger(460)
+                                            },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(
-                                            text = "+$extraCount",
-                                            color = TextSecondary,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(horizontal = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = compactCodes[idx % compactCodes.size],
+                                                color = tone.codeInk,
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Clip,
+                                            )
+                                            Text(
+                                                text = startLabels[idx % startLabels.size],
+                                                color = tone.timeInk,
+                                                fontSize = 8.5.sp,
+                                                lineHeight = 9.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Clip,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2465,7 +2443,7 @@ private fun ScrollySegmentSwitch(
     }
     val slideFrac = animateFloatAsState(
         targetValue = if (leftSelected) 0f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
         label = "segSlideFrac",
     )
     val brandCol = ObsidianPrimary

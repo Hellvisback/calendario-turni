@@ -156,13 +156,13 @@ internal fun GesturePractice(
         isSuccessBanner = false
         scope.launch {
             try {
-                // Linear 840ms master clock: every element applies its own cubic smoothRange
+                // Linear 980ms master clock: every element applies its own cubic smoothRange
                 // so hatch stripes, side rails, top coach, toolbar, icons, and shift brushes
                 // arrive from different offscreen edges at a deliberate, clearly legible rhythm!
                 editChromeAnim.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(
-                        durationMillis = 840,
+                        durationMillis = 980,
                         easing = LinearEasing,
                     ),
                 )
@@ -196,7 +196,7 @@ internal fun GesturePractice(
                 // Every edit bar, side rail, and calendar hatch smoothly flies back out in unison!
                 editChromeAnim.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 440, easing = LinearEasing),
+                    animationSpec = tween(durationMillis = 520, easing = LinearEasing),
                 )
             } finally {
                 withContext(NonCancellable) {

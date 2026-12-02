@@ -4,7 +4,11 @@ Per il ritorno alla precedente chat sul PC locale leggere prima [LOCAL_HANDOFF_2
 
 L'utente richiede che dopo ogni modifica dell'app venga pubblicato un APK scaricabile su GitHub, attraverso una nuova pre-release versionata. La pagina stabile da condividere è https://github.com/Hellvisback/calendario-turni/releases; le beta sono pre-release e non compaiono necessariamente come `latest`. Specificare se l'APK è il package separato `com.turni.calendario.setupqa`: può essere installato accanto all'app personale, ma richiede la stessa chiave QA per aggiornare una precedente installazione QA. L'aggiornamento dell'app personale richiede la sua chiave originale, esterna al repository. Usare `scripts/release.ps1` e non sovrascrivere release esistenti. La procedura cloud verificata, incluso il fallback GitHub Actions per il servizio upload, è in [RELEASE_QA.md](RELEASE_QA.md).
 
-Aggiornato il 30 novembre 2026. Questo documento è il punto di ingresso del progetto; prevale sulle vecchie intestazioni e sulle indicazioni di percorso nei documenti storici.
+Aggiornato il 2 dicembre 2026. Questo documento è il punto di ingresso del progetto; prevale sulle vecchie intestazioni e sulle indicazioni di percorso nei documenti storici.
+
+## Inversione Lavoro / Stile, carosello turni stretto e ritmo disteso beta.43
+
+La beta.43 personale (88) riorganizza la sequenza dell'onboarding dinamico in **Inizio → Lavoro → Stile → Prova → Pronto** (`DynamicFirstRunScreen.kt`, `DynamicOnboardingMotion.kt`, `DynamicOnboardingHero.kt`), ridisegna il carosello turni di *Lavoro* dentro un contenitore stretto e centrato con i veri riquadri e colori pieni dell'app (`shiftColorStyle`), sposta il volo multi-direzionale degli 8 dettagli + spotlight `Festa` su `Lavoro → Stile` (`p: 1.12f..1.92f`, clipping a `p >= 1.96f`), amplia i gap di scorrimento tra i capitoli e ammorbidisce i tempi di transizione inclusa la barra di `CalendarPractice.kt`. [Verifica Android e dettagli](VERIFICA_v1.8.0-beta.43.md).
 
 ## Centratura fissa del giorno in Rotazione beta.42
 
