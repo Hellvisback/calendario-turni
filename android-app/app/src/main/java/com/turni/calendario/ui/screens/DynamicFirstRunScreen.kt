@@ -791,7 +791,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     .fillMaxWidth()
                                     .heightIn(min = minChapterBodyHeight)
                                     .graphicsLayer {
-                                        alpha = 1f - smoothRange(progressProvider(), 2.40f, 2.74f)
+                                        alpha = 1f - smoothRange(progressProvider(), 2.52f, 2.82f)
                                     }
                                     .onPlaced { coords ->
                                         if (!imeVisible) {
@@ -808,19 +808,18 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     topPadding = 14.dp + extraViewportDp * 0.08f,
                                     bottomPadding = sheetBottomPad,
                                     itemSpacing = sheetItemGap,
-                                    bottomContent = {
-                                        ScrollyPrimaryButton(
-                                            label = "Continua alla prova",
-                                            icon = "chevron-down",
-                                            onClick = { scrollToChapter(3) },
-                                        )
-                                    },
                                 ) {
                                     ScrollyChapterTitle(
                                         title = "Scegli il tuo stile",
                                         subtitle = "Tocca colori, settimana e orario: il calendario sopra cambia subito.",
                                     )
                                     Chapter2StyleControlsHost(progressProvider = progressProvider)
+                                    Spacer(Modifier.height(10.dp))
+                                    ScrollyPrimaryButton(
+                                        label = "Continua alla prova",
+                                        icon = "chevron-down",
+                                        onClick = { scrollToChapter(3) },
+                                    )
                                 }
                             }
 

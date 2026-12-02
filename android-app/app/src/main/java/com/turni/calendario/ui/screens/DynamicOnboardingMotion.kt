@@ -899,9 +899,9 @@ internal fun evaluateCalendarStageLayers(progress: Float): CalendarStageLayerSta
     val p = progress.coerceIn(0f, SCROLL_LAST_CHAPTER.toFloat())
 
     // Single-calendar dynamic continuity into Chapter 3:
-    // Clear breathing pause (2.26..2.38) after Stile micro-badges hide, then clean glide into Ch3 (2.38..2.94),
-    // and clean glide back up ending at p = 3.54 BEFORE TurniDock begins at p = 3.62!
-    val practiceDockProgress = smoothWindow(p, fadeInStart = 2.38f, peakStart = 2.94f, peakEnd = 3.06f, fadeOutEnd = 3.54f)
+    // Clear breathing pause (2.44..2.50) after Stile micro-badges hide over the controls,
+    // then clean glide into Ch3 (2.50..2.94), and clean glide back up ending at p = 3.54 BEFORE TurniDock begins at p = 3.62!
+    val practiceDockProgress = smoothWindow(p, fadeInStart = 2.50f, peakStart = 2.94f, peakEnd = 3.06f, fadeOutEnd = 3.54f)
     val practiceCalendarAlpha = smoothWindow(p, fadeInStart = 2.984f, peakStart = 2.996f, peakEnd = 3.004f, fadeOutEnd = 3.016f)
     val handoffHide = smoothWindow(p, fadeInStart = 2.988f, peakStart = 2.998f, peakEnd = 3.002f, fadeOutEnd = 3.012f)
     val stageVisible = 1f - handoffHide
@@ -915,11 +915,11 @@ internal fun evaluateCalendarStageLayers(progress: Float): CalendarStageLayerSta
     val workChipFocus = smoothWindow(p, fadeInStart = 0.74f, peakStart = 0.90f, peakEnd = 1.12f, fadeOutEnd = 1.24f)
     val paletteStripReveal = smoothWindow(p, fadeInStart = 0.74f, peakStart = 0.90f, peakEnd = 1.12f, fadeOutEnd = 1.24f)
 
-    // Chapter 2 (Stile): details fly in 1.32..1.74, pause 1.74..1.80, micro-badges rise 1.80..1.92 & hide by 2.26!
+    // Chapter 2 (Stile): details fly in 1.32..1.74, pause 1.74..1.80, micro-badges stay visible longer until 2.28 and finish exiting at 2.44!
     val overtimeBandReveal = smoothRange(p, 1.38f, 1.62f)
     val bellBadgeReveal = smoothRange(p, 1.48f, 1.72f)
     val noteAndDotsReveal = smoothRange(p, 1.50f, 1.74f)
-    val calloutLabelsAlpha = smoothWindow(p, fadeInStart = 1.80f, peakStart = 1.92f, peakEnd = 2.14f, fadeOutEnd = 2.26f)
+    val calloutLabelsAlpha = smoothWindow(p, fadeInStart = 1.80f, peakStart = 1.92f, peakEnd = 2.28f, fadeOutEnd = 2.44f)
 
     // Real TurniDock liquid-metaball reveal after return-glide settles + brief pause (3.62..3.92)!
     val dockReveal = smoothRange(p, 3.62f, 3.92f)

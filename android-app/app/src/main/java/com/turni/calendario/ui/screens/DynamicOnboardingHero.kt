@@ -238,27 +238,27 @@ private fun bakeShiftTileBitmaps(
 
         // Left signature accent stripe (exact NativeMonthCanvas match)
         paint.color = tone.accent.toArgb()
-        rect.set(2f * density, 4.5f * density, 3.5f * density, (hf - 4.5f * density).coerceAtLeast(6f * density))
+        rect.set(2f * density, 5f * density, 3.5f * density, (hf - 5f * density).coerceAtLeast(6f * density))
         c.drawRoundRect(rect, 1f * density, 1f * density, paint)
 
-        // Centered code text
+        // Centered code text (exact NativeMonthCanvas 11sp bold match)
         val cx = wf * 0.5f
         textPaint.typeface = Typeface.DEFAULT_BOLD
         textPaint.color = tone.codeInk.toArgb()
-        textPaint.textSize = 10f * density * fontScale
-        val maxCodeW = (wf - 8f * density).coerceAtLeast(10f * density)
+        textPaint.textSize = 11f * density * fontScale
+        val maxCodeW = (wf - 10f * density).coerceAtLeast(10f * density)
         val measuredCode = textPaint.measureText(code).coerceAtLeast(1f)
         if (measuredCode > maxCodeW) textPaint.textSize *= (maxCodeW / measuredCode)
         val codeBase = hf * 0.27f - (textPaint.ascent() + textPaint.descent()) * 0.5f
         c.drawText(code, cx, codeBase, textPaint)
 
-        // Centered start time (supporting 24h and compact 12h AM/PM)
+        // Centered start time (exact NativeMonthCanvas 11sp medium match in both 24h and 12h AM/PM)
         val suffix = time.takeLast(3)
-        val maxTimeW = (wf - 3f * density).coerceAtLeast(10f * density)
+        val maxTimeW = (wf - 2f * density).coerceAtLeast(10f * density)
         textPaint.typeface = mediumTypeface
         textPaint.color = tone.timeInk.toArgb()
         if (suffix != " AM" && suffix != " PM") {
-            textPaint.textSize = 9.2f * density * fontScale
+            textPaint.textSize = 11f * density * fontScale
             val m = textPaint.measureText(time).coerceAtLeast(1f)
             if (m > maxTimeW) textPaint.textSize *= (maxTimeW / m)
             val base = hf * 0.74f - (textPaint.ascent() + textPaint.descent()) * 0.5f
@@ -266,18 +266,18 @@ private fun bakeShiftTileBitmaps(
         } else {
             val main = time.dropLast(3)
             val suf = suffix.trim()
-            textPaint.textSize = 9.2f * density * fontScale
+            textPaint.textSize = 11f * density * fontScale
             val mainW = textPaint.measureText(main)
-            textPaint.textSize = 9.2f * 0.68f * density * fontScale
+            textPaint.textSize = 11f * 0.68f * density * fontScale
             val sufW = textPaint.measureText(suf)
-            val gap = 1.5f * density * fontScale
+            val gap = 1.8f * density * fontScale
             val fit = minOf(1f, maxTimeW / (mainW + gap + sufW).coerceAtLeast(1f))
             val left = cx - (mainW + gap + sufW) * fit * 0.5f
             textPaint.textAlign = Paint.Align.LEFT
-            textPaint.textSize = 9.2f * density * fontScale * fit
+            textPaint.textSize = 11f * density * fontScale * fit
             val base = hf * 0.74f - (textPaint.ascent() + textPaint.descent()) * 0.5f
             c.drawText(main, left, base, textPaint)
-            textPaint.textSize = 9.2f * 0.68f * density * fontScale * fit
+            textPaint.textSize = 11f * 0.68f * density * fontScale * fit
             c.drawText(suf, left + (mainW + gap) * fit, base, textPaint)
             textPaint.textAlign = Paint.Align.CENTER
         }
@@ -508,8 +508,8 @@ internal fun PinnedRealTurniSyncStage(
     }
     val prebakedHeaderBaselineDelta = remember(density, fontScale) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 10.5f * density * fontScale
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 12f * density * fontScale
+            typeface = Typeface.DEFAULT
         }
         (p.ascent() + p.descent()) * 0.5f
     }
@@ -773,7 +773,7 @@ internal fun PinnedRealTurniSyncStage(
                                 .onSizeChanged { sz ->
                                     if (sz.width > 0) {
                                         val cW = ((sz.width / 7f) - 8f * density).coerceAtLeast(20f * density).roundToInt().coerceAtLeast(8)
-                                        val cH = (30f * clampedStageScale * density).roundToInt().coerceAtLeast(8)
+                                        val cH = (30f * fontScale.coerceAtLeast(1f) * density).roundToInt().coerceAtLeast(8)
                                         if (cW != lastBakedChipW) lastBakedChipW = cW
                                         if (cH != lastBakedChipH) lastBakedChipH = cH
                                     }
@@ -822,8 +822,8 @@ internal fun PinnedRealTurniSyncStage(
                             val timeRipple = timeRippleAnim.value
                             val spotlightAmt = featureSpotlightAnim.value
 
-                            // Ensure pre-rendered shift tile bitmaps match current size, theme, models & 12h/24h
-                            val chipH = dpPx(30f * clampedStageScale)
+                            // Ensure pre-rendered shift tile bitmaps match NativeMonthCanvas 30f * fontScale height 1:1
+                            val chipH = dpPx(30f * fontScale.coerceAtLeast(1f))
                             val chipW = (cellW - dpPx(8f)).coerceAtLeast(dpPx(20f))
                             val chipWPx = chipW.roundToInt().coerceAtLeast(8)
                             val chipHPx = chipH.roundToInt().coerceAtLeast(8)
@@ -855,6 +855,7 @@ internal fun PinnedRealTurniSyncStage(
                                 fontSp: Float,
                                 color: Color,
                                 bold: Boolean = false,
+                                regular: Boolean = false,
                                 alpha: Float = 1f,
                                 maxWidthDp: Float = Float.MAX_VALUE,
                                 optical: Boolean = false,
@@ -862,7 +863,11 @@ internal fun PinnedRealTurniSyncStage(
                                 if (alpha <= 0.005f) return
                                 paint.color = color.copy(alpha = color.alpha * alpha).toArgb()
                                 paint.textSize = dpPx(fontSp) * fontScale
-                                paint.typeface = if (bold) Typeface.DEFAULT_BOLD else mediumTypeface
+                                paint.typeface = when {
+                                    bold -> Typeface.DEFAULT_BOLD
+                                    regular -> Typeface.DEFAULT
+                                    else -> mediumTypeface
+                                }
                                 val measured = paint.measureText(text).coerceAtLeast(1f)
                                 val maxW = if (maxWidthDp == Float.MAX_VALUE) Float.MAX_VALUE else dpPx(maxWidthDp)
                                 val fit = minOf(1f, maxW / measured)
@@ -1037,10 +1042,10 @@ internal fun PinnedRealTurniSyncStage(
                                 }
                             }
 
-                            // Real Today Cell Background Highlight (tracks Today's physical date cell!)
+                            // Real Today Cell Background Highlight matching NativeMonthCanvas 1:1 (full cellWidth x cellHeight, zero inset!)
                             val todayIdx = cellIndices.todayIndex
-                            val todayCellLeft = (cellColPos[todayIdx] * cellW + dpPx(1f)).coerceIn(dpPx(1f), w - cellW + dpPx(1f))
-                            val todayCellTop = gridTop + cellRowPos[todayIdx] * cellH + dpPx(1f)
+                            val todayCellLeft = (cellColPos[todayIdx] * cellW).coerceIn(0f, w - cellW)
+                            val todayCellTop = gridTop + cellRowPos[todayIdx] * cellH
                             val todayColor = animTodayFill.copy(alpha = animTodayFill.alpha * cellAlpha[todayIdx])
                             if (!useStencilClip && todayIdx == 7) {
                                 bandClipPath.reset()
@@ -1048,12 +1053,12 @@ internal fun PinnedRealTurniSyncStage(
                                     RoundRect(
                                         left = todayCellLeft,
                                         top = todayCellTop,
-                                        right = todayCellLeft + cellW - dpPx(2f),
-                                        bottom = todayCellTop + cellH - dpPx(2f),
+                                        right = todayCellLeft + cellW,
+                                        bottom = todayCellTop + cellH,
                                         topLeftCornerRadius = CornerRadius(dpPx(10f)),
                                         topRightCornerRadius = CornerRadius(dpPx(10f)),
                                         bottomRightCornerRadius = CornerRadius(dpPx(10f)),
-                                        bottomLeftCornerRadius = CornerRadius((cardRadius - dpPx(1f)).coerceAtLeast(dpPx(10f))),
+                                        bottomLeftCornerRadius = CornerRadius(cardRadius),
                                     ),
                                 )
                                 drawPath(bandClipPath, todayColor)
@@ -1063,11 +1068,11 @@ internal fun PinnedRealTurniSyncStage(
                                     RoundRect(
                                         left = todayCellLeft,
                                         top = todayCellTop,
-                                        right = todayCellLeft + cellW - dpPx(2f),
-                                        bottom = todayCellTop + cellH - dpPx(2f),
+                                        right = todayCellLeft + cellW,
+                                        bottom = todayCellTop + cellH,
                                         topLeftCornerRadius = CornerRadius(dpPx(10f)),
                                         topRightCornerRadius = CornerRadius(dpPx(10f)),
-                                        bottomRightCornerRadius = CornerRadius((cardRadius - dpPx(1f)).coerceAtLeast(dpPx(10f))),
+                                        bottomRightCornerRadius = CornerRadius(cardRadius),
                                         bottomLeftCornerRadius = CornerRadius(dpPx(10f)),
                                     ),
                                 )
@@ -1076,7 +1081,7 @@ internal fun PinnedRealTurniSyncStage(
                                 drawRoundRect(
                                     color = todayColor,
                                     topLeft = Offset(todayCellLeft, todayCellTop),
-                                    size = Size(cellW - dpPx(2f), cellH - dpPx(2f)),
+                                    size = Size(cellW, cellH),
                                     cornerRadius = CornerRadius(dpPx(10f)),
                                 )
                             }
@@ -1094,18 +1099,16 @@ internal fun PinnedRealTurniSyncStage(
                                 )
                             }
 
-                            // Weekday Header Row: zero-allocation fast path during steady scroll!
-                            val headerCenterY = headerH * 0.54f
+                            // Weekday Header Row: 1:1 with CalendarScreen & CalendarPractice (all 7 days TextSecondary 12sp regular!)
+                            val headerCenterY = headerH * 0.50f
                             if (!weekReordering) {
-                                paint.textSize = dpPx(10.5f) * fontScale
-                                paint.typeface = Typeface.DEFAULT_BOLD
+                                paint.textSize = dpPx(12f) * fontScale
+                                paint.typeface = Typeface.DEFAULT
                                 paint.textAlign = Paint.Align.CENTER
-                                val brandInkArgb = brandInk.toArgb()
-                                val secInkArgb = textSecondary.toArgb()
+                                paint.color = textSecondary.toArgb()
                                 val headerBaseY = headerCenterY - prebakedHeaderBaselineDelta
                                 for (weekdayMon0 in 0 until 7) {
                                     val c = if (weekStartMonday) weekdayMon0 else (weekdayMon0 + 1) % 7
-                                    paint.color = if (weekdayMon0 >= 5) brandInkArgb else secInkArgb
                                     drawContext.canvas.nativeCanvas.drawText(
                                         italianWeekLetters[weekdayMon0],
                                         c * cellW + cellW * 0.5f,
@@ -1116,7 +1119,6 @@ internal fun PinnedRealTurniSyncStage(
                             } else {
                                 for (weekdayMon0 in 0 until 7) {
                                     val letter = italianWeekLetters[weekdayMon0]
-                                    val isWeekend = weekdayMon0 >= 5
                                     val hm = evaluateWeekHeaderMotion(weekdayMon0, weekStartMonday, wt)
                                     if (hm.alpha <= 0.008f) continue
                                     val hcx = hm.columnPosition * cellW + cellW * 0.5f
@@ -1135,9 +1137,10 @@ internal fun PinnedRealTurniSyncStage(
                                         text = letter,
                                         cx = hcx,
                                         cy = hcy,
-                                        fontSp = 10.5f * hm.scale,
-                                        color = if (isWeekend) brandInk else textSecondary,
-                                        bold = true,
+                                        fontSp = 12f * hm.scale,
+                                        color = textSecondary,
+                                        bold = false,
+                                        regular = true,
                                         alpha = hm.alpha,
                                     )
                                 }
@@ -1185,15 +1188,7 @@ internal fun PinnedRealTurniSyncStage(
                                 }
                             }
 
-                            // Subtle week row divider matching NativeMonthGrid 1:1
-                            if (layers.weekendTintReveal > 0.01f) {
-                                drawLine(
-                                    color = borderCol.copy(alpha = 0.45f * layers.weekendTintReveal),
-                                    start = Offset(0f, gridTop + cellH),
-                                    end = Offset(w, gridTop + cellH),
-                                    strokeWidth = dpPx(0.5f),
-                                )
-                            }
+                            // No extra horizontal row divider so Stage matches NativeMonthGrid 1:1
 
                             // Short-circuit detail evaluation when p <= 1.30f (saves 8 transform calls per frame in Ch0..Ch1!)
                             val showDetails = progress > 1.30f
@@ -1309,7 +1304,8 @@ internal fun PinnedRealTurniSyncStage(
                             paint.textAlign = Paint.Align.CENTER
 
                             // Restore stencil clip before airborne Ch0->Ch1 tiles / Ch1->Ch2 flying details (settled p >= 1.78f).
-                            // When !useStencilClip we never called clipPath at all -> draw border cleanly right here!
+                            // Inset 0.5dp stroke matches Modifier.border(1.dp, ...) in CalendarPractice pixel-for-pixel!
+                            val borderHalf = dpPx(0.5f)
                             val clipOverlayElements = useStencilClip && progress >= 1.78f
                             if (useStencilClip && !clipOverlayElements) {
                                 drawContext.canvas.restore()
@@ -1317,15 +1313,15 @@ internal fun PinnedRealTurniSyncStage(
                             if (!clipOverlayElements) {
                                 drawRoundRect(
                                     color = borderCol.copy(alpha = 0.50f),
-                                    topLeft = Offset.Zero,
-                                    size = Size(w, h),
-                                    cornerRadius = CornerRadius(cardRadius),
+                                    topLeft = Offset(borderHalf, borderHalf),
+                                    size = Size(w - dpPx(1f), h - dpPx(1f)),
+                                    cornerRadius = CornerRadius((cardRadius - borderHalf).coerceAtLeast(0f)),
                                     style = Stroke(dpPx(1f)),
                                 )
                             }
 
-                            // B. 14 HARDWARE-BLITTED AUTHENTIC SHIFT TILES (DATE-ANCHORED + DYNAMIC CORNER WELDING!)
-                            val chipAlphaMod = if (hasUserModels) 1f else 0.94f
+                            // B. 14 HARDWARE-BLITTED AUTHENTIC SHIFT TILES (solid 1f alpha matches NativeMonthCanvas 1:1)
+                            val chipAlphaMod = 1f
                             val tileCornerR = dpPx(5f)
                             val tilesSettled = progress >= 0.68f
 
@@ -1644,21 +1640,21 @@ internal fun PinnedRealTurniSyncStage(
                                         text = "+1h",
                                         cx = ovLeft + ovW * 0.5f,
                                         cy = bandTop + bandFullH * 0.5f,
-                                        fontSp = 8.2f,
+                                        fontSp = 8.5f,
                                         color = overtimeText,
                                         bold = true,
                                         alpha = a,
-                                        maxWidthDp = (ovW / px - 2f).coerceAtLeast(6f),
+                                        maxWidthDp = (ovW / px - 2.5f).coerceAtLeast(6f),
                                     )
                                     drawCenteredText(
                                         text = "TR",
                                         cx = trLeft + trW * 0.5f,
                                         cy = bandTop + bandFullH * 0.5f,
-                                        fontSp = 8.2f,
+                                        fontSp = 8.5f,
                                         color = travelText,
                                         bold = true,
                                         alpha = a,
-                                        maxWidthDp = (trW / px - 1.5f).coerceAtLeast(6f),
+                                        maxWidthDp = (trW / px - 2.5f).coerceAtLeast(6f),
                                     )
                                     drawContext.canvas.restore()
                                 }
@@ -1868,9 +1864,9 @@ internal fun PinnedRealTurniSyncStage(
                                 // Crisp Card Border drawn cleanly above clipped settled interior
                                 drawRoundRect(
                                     color = borderCol.copy(alpha = 0.50f),
-                                    topLeft = Offset.Zero,
-                                    size = Size(w, h),
-                                    cornerRadius = CornerRadius(cardRadius),
+                                    topLeft = Offset(borderHalf, borderHalf),
+                                    size = Size(w - dpPx(1f), h - dpPx(1f)),
+                                    cornerRadius = CornerRadius((cardRadius - borderHalf).coerceAtLeast(0f)),
                                     style = Stroke(dpPx(1f)),
                                 )
                             }
@@ -3110,14 +3106,13 @@ internal fun SetupCompletionLaunchOverlay(
                     drawContext.canvas.restore()
                 }
 
-                // Mini Calendar Header Bar (weekday letters matching user's week start)
+                // Mini Calendar Header Bar (weekday letters matching user's week start & TextSecondary)
                 if (st.headerReveal > 0.01f) {
                     val ha = st.headerReveal
-                    paint.typeface = Typeface.DEFAULT_BOLD
+                    paint.typeface = Typeface.DEFAULT
                     paint.textSize = dpPx(9.2f)
+                    paint.color = textSecondary.copy(alpha = ha).toArgb()
                     for (c in 0 until 7) {
-                        val isWk = if (weekStartMonday) c >= 5 else (c == 0 || c == 6)
-                        paint.color = (if (isWk) brandInk else textSecondary).copy(alpha = ha).toArgb()
                         val cx = left + c * cellW + cellW * 0.5f
                         val cy = top + headerH * 0.56f
                         drawContext.canvas.nativeCanvas.drawText(

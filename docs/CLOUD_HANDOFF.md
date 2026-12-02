@@ -6,6 +6,10 @@ L'utente richiede che dopo ogni modifica dell'app venga pubblicato un APK scaric
 
 Aggiornato il 2 dicembre 2026. Questo documento è il punto di ingresso del progetto; prevale sulle vecchie intestazioni e sulle indicazioni di percorso nei documenti storici.
 
+## Rifinitura Stile, uscita micro-badge e parità pixel 1:1 Calendario beta.45
+
+La beta.45 personale (90) avvicina in modo naturale `"Continua alla prova"` sotto i controlli `Settimana / Orario` nel capitolo *Stile* (`DynamicFirstRunScreen.kt`), estende la permanenza dei 7 micro-badge fino a `2.28..2.44f` prima della discesa verso *Prova* (`DynamicOnboardingMotion.kt`), rimuove il blu su `S`/`D` uniformando tutte le intestazioni settimana (`TextSecondary` `12.sp` regolare) e allinea tipografia delle tessere (`11sp`), opacità piena `1f`, cella `Oggi` e bordo `1dp` dello stage scrolly 1:1 con `NativeMonthCanvas` e `CalendarScreen` (`DynamicOnboardingHero.kt`, `CalendarPractice.kt`, `CatalogEditorComponents.kt`). [Verifica Android e dettagli](VERIFICA_v1.8.0-beta.45.md).
+
 ## Ripristino backup, pause nette e ottimizzazione scorrimento beta.44
 
 La beta.44 personale (89) uniforma su una riga a larghezza e altezza simmetriche i pulsanti `"Annulla"` e `"Conferma"` del dialogo di ripristino (`CloudBackupScreen.kt`, `CloudFeatureComponents.kt`), abilita l'animazione finale `SetupCompletionLaunchOverlay` anche quando il primo avvio completa direttamente dal ripristino backup senza sovrascrivere il nome lavoro ripristinato (`DynamicFirstRunScreen.kt`), amplia tutti i gap di scroll tra i cinque capitoli inserendo pause nette tra una fase animata e la successiva (`DynamicOnboardingMotion.kt`, `DynamicFirstRunScreen.kt`), e azzera i picchi sulla UI thread durante lo scroll isolando i sotto-componenti zero-recomposition e rimuovendo allocazioni e stencil `clipPath` superflui in `PinnedRealTurniSyncStage` (`DynamicOnboardingHero.kt`). [Verifica Android e dettagli](VERIFICA_v1.8.0-beta.44.md).

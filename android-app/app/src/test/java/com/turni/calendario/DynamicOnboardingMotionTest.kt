@@ -120,8 +120,18 @@ class DynamicOnboardingMotionTest {
         assertEquals(0f, ch2.workChipFocus, 0.001f)
         assertEquals(0f, ch2.paletteStripReveal, 0.001f)
 
-        // Pause 4 (p = 2.32f): Stile micro-badges hidden cleanly BEFORE Ch3 dock glide starts at 2.38f
-        val pause4 = evaluateCalendarStageLayers(2.32f)
+        // Late Stile (p = 2.28f): micro-badges still 100% visible while scrolling across Lun/Dom | 24h/12h!
+        val lateCh2 = evaluateCalendarStageLayers(2.28f)
+        assertEquals(1f, lateCh2.calloutLabelsAlpha, 0.001f)
+        assertEquals(0f, lateCh2.practiceDockProgress, 0.001f)
+
+        // Exiting Stile (p = 2.36f): micro-badges smoothly fade away while still above Ch3 glide
+        val exitingCh2 = evaluateCalendarStageLayers(2.36f)
+        assertTrue(exitingCh2.calloutLabelsAlpha in 0.10f..0.90f)
+        assertEquals(0f, exitingCh2.practiceDockProgress, 0.001f)
+
+        // Pause 4 (p = 2.47f): Stile micro-badges hidden cleanly BEFORE Ch3 dock glide starts at 2.50f
+        val pause4 = evaluateCalendarStageLayers(2.47f)
         assertEquals(0f, pause4.calloutLabelsAlpha, 0.001f)
         assertEquals(0f, pause4.practiceDockProgress, 0.001f)
 

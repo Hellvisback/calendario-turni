@@ -916,10 +916,10 @@ internal fun GesturePractice(
                         ) {
                             Text(
                                 text = date.format(DateTimeFormatter.ofPattern("EEEEE", Locale.ITALIAN)).uppercase(Locale.ITALIAN),
-                                color = if (date.dayOfWeek.value >= 6) BrandInk else TextSecondary,
-                                fontSize = 10.5.sp,
-                                lineHeight = 12.sp,
-                                fontWeight = FontWeight.Bold,
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Normal,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 softWrap = false,

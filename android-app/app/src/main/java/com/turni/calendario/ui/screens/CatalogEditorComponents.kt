@@ -1998,7 +1998,7 @@ fun RotationMatrixEditorScreen(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center,
-                                    color = if (weekend) BrandInk else TextSecondary,
+                                    color = TextSecondary,
                                 )
                             }
                         }
