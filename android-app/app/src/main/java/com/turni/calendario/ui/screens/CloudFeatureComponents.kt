@@ -915,6 +915,7 @@ internal fun CloudButton(
     destructive: Boolean = false,
     modifier: Modifier = Modifier,
     secondary: Boolean = false,
+    singleLine: Boolean = false,
 ) {
     val iconPhase = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -972,7 +973,8 @@ internal fun CloudButton(
                 color = ink.copy(alpha = contentAlpha),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
+                maxLines = if (singleLine) 1 else 2,
+                softWrap = !singleLine,
                 overflow = TextOverflow.Ellipsis,
             )
         }

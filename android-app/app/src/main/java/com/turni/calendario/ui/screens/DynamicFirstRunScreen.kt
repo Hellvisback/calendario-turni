@@ -252,7 +252,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
         if (activeChapterForProgress(progressProvider()) == 1 && target != 1) persistWorkName()
         scope.launch {
             val dist = abs(target - progressProvider()).coerceAtLeast(0.6f)
-            val durationMs = (920f * dist).roundToInt().coerceIn(880, 1550)
+            val durationMs = (1050f * dist).roundToInt().coerceIn(950, 1750)
             scrollState.animateScrollTo(
                 value = chapterAnchors[target].roundToInt(),
                 animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
@@ -260,32 +260,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
         }
     }
 
-    val finishImmediate: () -> Unit = {
-        if (!finishing) scope.launch {
-            finishing = true
-            focus.clearFocus()
-            keyboard?.hide()
-            try {
-                persistWorkName()
-                LocalDatabaseStore.awaitCurrentSave()
-                FirstRunStore.complete(context)
-            } catch (_: TimeoutCancellationException) {
-                name = ShiftRepository.activeWorkProfile.name
-                page = ""
-                feedback = ActionFeedback("Salvataggio locale non completato: riprova tra poco", true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                name = ShiftRepository.activeWorkProfile.name
-                page = ""
-                feedback = ActionFeedback("Salvataggio locale non completato: riprova tra poco", true)
-            } finally {
-                finishing = false
-            }
-        }
-    }
-
-    val finishWithCelebration: () -> Unit = {
+    fun finishWithCelebration(persistLocalWorkName: Boolean = true) {
         if (!finishing && !showLaunchOverlay) scope.launch {
             finishing = true
             showLaunchOverlay = true
@@ -295,7 +270,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
             try {
                 launchProgressAnim.snapTo(0f)
                 val saveJob = async {
-                    persistWorkName()
+                    if (persistLocalWorkName) persistWorkName()
                     LocalDatabaseStore.awaitCurrentSave()
                 }
                 val hapticJob = launch {
@@ -366,7 +341,16 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
         label = "scrollySubpage",
     ) { destination ->
         when (destination) {
-            "restore" -> CloudBackupScreen(onDismiss = close, restoreOnly = true, onRestored = finishImmediate, accountEntry = true)
+            "restore" -> CloudBackupScreen(
+                onDismiss = close,
+                restoreOnly = true,
+                onRestored = {
+                    name = ShiftRepository.activeWorkProfile.name
+                    page = ""
+                    finishWithCelebration(persistLocalWorkName = false)
+                },
+                accountEntry = true,
+            )
             "models" -> TurniModelsScreen(
                 onDismiss = { name = ShiftRepository.activeWorkProfile.name; close() },
                 initialTab = if (requestedRotation != null) 2 else 0,
@@ -532,8 +516,11 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     .height(stageHeightDp)
                                     .onPlaced { coords ->
                                         if (!imeVisible) {
-                                            chapterTops[0] = coords.positionInParent().y
-                                            recomputeAnchors()
+                                            val y = coords.positionInParent().y
+                                            if (abs(chapterTops[0] - y) > 0.5f) {
+                                                chapterTops[0] = y
+                                                recomputeAnchors()
+                                            }
                                         }
                                     },
                             )
@@ -581,7 +568,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
 
-                            val gap01 = (stableViewportHeight * 0.34f).coerceIn(190.dp, 280.dp)
+                            val gap01 = (stableViewportHeight * 0.50f).coerceIn(300.dp, 420.dp)
                             Spacer(Modifier.height(gap01))
 
                             // ─── CHAPTER 1: Work & Shift Models ──────────────────────────────────
@@ -795,7 +782,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
 
-                            val gap12 = (stableViewportHeight * 0.36f).coerceIn(200.dp, 290.dp)
+                            val gap12 = (stableViewportHeight * 0.54f).coerceIn(320.dp, 440.dp)
                             Spacer(Modifier.height(gap12))
 
                             // ─── CHAPTER 2: Style & Live Details ─────────────────────────────────
@@ -804,7 +791,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     .fillMaxWidth()
                                     .heightIn(min = minChapterBodyHeight)
                                     .graphicsLayer {
-                                        alpha = 1f - smoothRange(progressProvider(), 2.36f, 2.74f)
+                                        alpha = 1f - smoothRange(progressProvider(), 2.40f, 2.74f)
                                     }
                                     .onPlaced { coords ->
                                         if (!imeVisible) {
@@ -837,7 +824,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
 
-                            val gap23 = (stableViewportHeight * 0.16f).coerceIn(96.dp, 148.dp)
+                            val gap23 = (stableViewportHeight * 0.36f).coerceIn(220.dp, 320.dp)
                             Spacer(Modifier.height(gap23))
 
                             // ─── CHAPTER 3: Real Hands-On Interactive Practice ───────────────────
@@ -954,8 +941,8 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
 
-                            // Breathable clearance so Chapter 4 follows cleanly behind Chapter 3 and lands flush below stage
-                            Spacer(Modifier.height((stageHeightDp + 24.dp).coerceAtLeast(200.dp)))
+                            // Generous breathable clearance so Ch3 glide-up settles cleanly before TurniDock rises in Ch4
+                            Spacer(Modifier.height((stageHeightDp + stableViewportHeight * 0.24f).coerceIn(340.dp, 480.dp)))
 
                             // ─── CHAPTER 4: Grand Finale with Liquid-Metaball TurniDock ──────────
                             Box(
@@ -983,7 +970,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                             label = if (finishing) "Preparazione…" else "Apri il mio calendario",
                                             icon = "check",
                                             enabled = !finishing,
-                                            onClick = finishWithCelebration,
+                                            onClick = { finishWithCelebration(persistLocalWorkName = true) },
                                         )
                                         Text(
                                             text = "Puoi modificare tutto quando vuoi nelle Impostazioni.",
@@ -1324,21 +1311,6 @@ private fun PinnedStageOverlayHost(
             stageTouchLatched = false
         }
     }
-    val nearDock by remember(progressProvider) {
-        derivedStateOf { progressProvider() > 3.05f }
-    }
-    // Latch dock mounted once Chapter 4 is approached so it never unmounts/remounts mid-scroll
-    var dockLatched by remember { mutableStateOf(false) }
-    if (nearDock && !dockLatched) dockLatched = true
-
-    // Fire a crisp 4-icon articulated wave across the Dock right as it settles in Chapter 4!
-    val dockSettled by remember(progressProvider) {
-        derivedStateOf { progressProvider() >= 3.88f }
-    }
-    var dockRippleKey by remember { mutableIntStateOf(0) }
-    LaunchedEffect(dockSettled) {
-        if (dockSettled) dockRippleKey++
-    }
 
     val touchGuardModifier = if (!isPracticeEditLocked && (stageTouchLatched || imeCompact)) {
         Modifier
@@ -1365,11 +1337,9 @@ private fun PinnedStageOverlayHost(
         hasUserModels = models.isNotEmpty(),
         weekStartMonday = prefs.weekStartMonday,
         timeFormat24h = prefs.timeFormat24h,
-        mountDock = dockLatched && nearDock,
         interactive = !isPracticeEditLocked && stageVisibleForTouch,
         imeCompact = imeCompact,
         practiceCalendarTargetTopPx = practiceCalendarTargetTopPx,
-        dockRippleTriggerKey = dockRippleKey,
         dockCaptionLabel = dockCaptionLabel,
         onCoreMeasuredHeightPx = { h ->
             if (!imeCompact && h > 0) {

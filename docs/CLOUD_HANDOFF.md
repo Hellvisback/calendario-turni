@@ -6,6 +6,10 @@ L'utente richiede che dopo ogni modifica dell'app venga pubblicato un APK scaric
 
 Aggiornato il 2 dicembre 2026. Questo documento è il punto di ingresso del progetto; prevale sulle vecchie intestazioni e sulle indicazioni di percorso nei documenti storici.
 
+## Ripristino backup, pause nette e ottimizzazione scorrimento beta.44
+
+La beta.44 personale (89) uniforma su una riga a larghezza e altezza simmetriche i pulsanti `"Annulla"` e `"Conferma"` del dialogo di ripristino (`CloudBackupScreen.kt`, `CloudFeatureComponents.kt`), abilita l'animazione finale `SetupCompletionLaunchOverlay` anche quando il primo avvio completa direttamente dal ripristino backup senza sovrascrivere il nome lavoro ripristinato (`DynamicFirstRunScreen.kt`), amplia tutti i gap di scroll tra i cinque capitoli inserendo pause nette tra una fase animata e la successiva (`DynamicOnboardingMotion.kt`, `DynamicFirstRunScreen.kt`), e azzera i picchi sulla UI thread durante lo scroll isolando i sotto-componenti zero-recomposition e rimuovendo allocazioni e stencil `clipPath` superflui in `PinnedRealTurniSyncStage` (`DynamicOnboardingHero.kt`). [Verifica Android e dettagli](VERIFICA_v1.8.0-beta.44.md).
+
 ## Inversione Lavoro / Stile, carosello turni stretto e ritmo disteso beta.43
 
 La beta.43 personale (88) riorganizza la sequenza dell'onboarding dinamico in **Inizio → Lavoro → Stile → Prova → Pronto** (`DynamicFirstRunScreen.kt`, `DynamicOnboardingMotion.kt`, `DynamicOnboardingHero.kt`), ridisegna il carosello turni di *Lavoro* dentro un contenitore stretto e centrato con i veri riquadri e colori pieni dell'app (`shiftColorStyle`), sposta il volo multi-direzionale degli 8 dettagli + spotlight `Festa` su `Lavoro → Stile` (`p: 1.12f..1.92f`, clipping a `p >= 1.96f`), amplia i gap di scorrimento tra i capitoli e ammorbidisce i tempi di transizione inclusa la barra di `CalendarPractice.kt`. [Verifica Android e dettagli](VERIFICA_v1.8.0-beta.43.md).

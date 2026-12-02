@@ -310,11 +310,9 @@ internal fun PinnedRealTurniSyncStage(
     hasUserModels: Boolean,
     weekStartMonday: Boolean,
     timeFormat24h: Boolean,
-    mountDock: Boolean,
     interactive: Boolean = true,
     imeCompact: Boolean,
     practiceCalendarTargetTopPx: Float = 0f,
-    dockRippleTriggerKey: Int = 0,
     dockCaptionLabel: String? = null,
     onCoreMeasuredHeightPx: (Int) -> Unit,
     onDockIconTapped: (String) -> Unit,
@@ -415,7 +413,6 @@ internal fun PinnedRealTurniSyncStage(
     val scope = rememberCoroutineScope()
     var spotlightJob by remember { mutableStateOf<Job?>(null) }
     var userTappedBadge by remember { mutableStateOf(false) }
-    var holidayAutoHintPlayed by remember { mutableStateOf(false) }
     fun pulseStageFeature(feature: String, userInitiated: Boolean = true) {
         if (userInitiated) userTappedBadge = true
         spotlightFeature = feature
@@ -429,20 +426,12 @@ internal fun PinnedRealTurniSyncStage(
         }
     }
 
-    // Subtle one-shot automatic spotlight connecting the red holiday square (e.g. Sunday 6)
-    // with the "[6] Festa" badge once the user lands on Chapter 2 (Stile) — zero extra text needed!
-    val settledOnCh2 by remember(progressProvider) {
-        derivedStateOf { progressProvider() in 1.92f..2.18f }
-    }
-    LaunchedEffect(settledOnCh2) {
-        if (settledOnCh2 && !holidayAutoHintPlayed && !userTappedBadge) {
-            delay(760L)
-            if (!holidayAutoHintPlayed && !userTappedBadge) {
-                holidayAutoHintPlayed = true
-                pulseStageFeature("holiday", userInitiated = false)
-            }
-        }
-    }
+    // Isolated zero-UI side effect so crossing p = 1.80..2.18 NEVER recomposes the stage Canvas!
+    StageHolidayAutoSpotlightEffect(
+        progressProvider = progressProvider,
+        userTappedBadgeProvider = { userTappedBadge },
+        onPulseHoliday = { pulseStageFeature("holiday", userInitiated = false) },
+    )
 
     // Articulated icon motion triggers for calendar header icons + month micro-nudge
     val leftChevMotion = rememberIconMotion()
@@ -477,13 +466,60 @@ internal fun PinnedRealTurniSyncStage(
     }
     val bandClipPath = remember { Path() }
     val tileWeldClipPath = remember { Path() }
+    val weekendPath = remember { Path() }
+    var cachedWeekendW by remember { mutableFloatStateOf(-1f) }
+    var cachedWeekendH by remember { mutableFloatStateOf(-1f) }
+    var cachedWeekendMonday by remember { mutableStateOf(weekStartMonday) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
     val bitmapPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val digitBounds = remember(density, fontScale) { mutableMapOf<String, RectF>() }
     val digitPath = remember { android.graphics.Path() }
+    val prebakedDayOffsetX = remember(dayNumbers, density, fontScale) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.LEFT
+            textSize = 12.5f * density * fontScale
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val tmpPath = android.graphics.Path()
+        val rect = RectF()
+        FloatArray(dayNumbers.size) { i ->
+            val t = dayNumbers[i]
+            tmpPath.rewind()
+            p.getTextPath(t, 0, t.length, 0f, 0f, tmpPath)
+            tmpPath.computeBounds(rect, true)
+            rect.centerX()
+        }
+    }
+    val prebakedDayOffsetY = remember(dayNumbers, density, fontScale) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.LEFT
+            textSize = 12.5f * density * fontScale
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val tmpPath = android.graphics.Path()
+        val rect = RectF()
+        FloatArray(dayNumbers.size) { i ->
+            val t = dayNumbers[i]
+            tmpPath.rewind()
+            p.getTextPath(t, 0, t.length, 0f, 0f, tmpPath)
+            tmpPath.computeBounds(rect, true)
+            rect.centerY()
+        }
+    }
+    val prebakedHeaderBaselineDelta = remember(density, fontScale) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 10.5f * density * fontScale
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        (p.ascent() + p.descent()) * 0.5f
+    }
     val cardClipPath = remember { Path() }
     var cachedClipW by remember { mutableFloatStateOf(-1f) }
     var cachedClipH by remember { mutableFloatStateOf(-1f) }
+    var cachedScrimBrush by remember { mutableStateOf<Brush?>(null) }
+    var cachedScrimBgArgb by remember { mutableIntStateOf(0) }
+    var cachedScrimStartY by remember { mutableFloatStateOf(-1f) }
+    var cachedScrimEndY by remember { mutableFloatStateOf(-1f) }
     val cellColPos = remember { FloatArray(14) }
     val cellRowPos = remember { FloatArray(14) }
     val cellLiftPx = remember { FloatArray(14) }
@@ -648,6 +684,7 @@ internal fun PinnedRealTurniSyncStage(
                     val scrimA = layers.scrimAlpha
                     if (layers.pinnedStageAlpha <= 0.005f || scrimA <= 0.005f) return@Canvas
                     val animBg = animBgState.value
+                    val bgArgb = animBg.toArgb()
                     val skirtPx = bottomSkirtHeight.toPx()
                     val railPx = railHeight.toPx()
                     val dockBoost = layers.dockReveal
@@ -656,23 +693,39 @@ internal fun PinnedRealTurniSyncStage(
                     val fadeStartY = (coreBottomY - railPx * (0.18f + 0.34f * dockBoost)).coerceAtLeast(0f)
                     val fadeEndY = (coreBottomY + skirtPx * (0.42f + 0.58f * dockBoost)).coerceAtMost(size.height)
                     if (fadeStartY > 0f) {
-                        drawRect(color = animBg.copy(alpha = animBg.alpha * scrimA), topLeft = Offset.Zero, size = Size(size.width, fadeStartY))
+                        drawRect(color = animBg, topLeft = Offset.Zero, size = Size(size.width, fadeStartY), alpha = scrimA)
                     }
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.00f to animBg.copy(alpha = 1.00f * scrimA),
-                            0.18f to animBg.copy(alpha = 0.98f * scrimA),
-                            0.36f to animBg.copy(alpha = 0.90f * scrimA),
-                            0.52f to animBg.copy(alpha = 0.74f * scrimA),
-                            0.68f to animBg.copy(alpha = 0.50f * scrimA),
-                            0.82f to animBg.copy(alpha = 0.26f * scrimA),
-                            0.93f to animBg.copy(alpha = 0.09f * scrimA),
+                    val brush = if (
+                        cachedScrimBrush != null &&
+                        cachedScrimBgArgb == bgArgb &&
+                        abs(cachedScrimStartY - fadeStartY) < 0.5f &&
+                        abs(cachedScrimEndY - fadeEndY) < 0.5f
+                    ) {
+                        cachedScrimBrush!!
+                    } else {
+                        Brush.verticalGradient(
+                            0.00f to animBg.copy(alpha = 1.00f),
+                            0.18f to animBg.copy(alpha = 0.98f),
+                            0.36f to animBg.copy(alpha = 0.90f),
+                            0.52f to animBg.copy(alpha = 0.74f),
+                            0.68f to animBg.copy(alpha = 0.50f),
+                            0.82f to animBg.copy(alpha = 0.26f),
+                            0.93f to animBg.copy(alpha = 0.09f),
                             1.00f to Color.Transparent,
                             startY = fadeStartY,
                             endY = fadeEndY,
-                        ),
+                        ).also {
+                            cachedScrimBrush = it
+                            cachedScrimBgArgb = bgArgb
+                            cachedScrimStartY = fadeStartY
+                            cachedScrimEndY = fadeEndY
+                        }
+                    }
+                    drawRect(
+                        brush = brush,
                         topLeft = Offset(0f, fadeStartY),
                         size = Size(size.width, (fadeEndY - fadeStartY).coerceAtLeast(1f)),
+                        alpha = scrimA,
                     )
                 }
 
@@ -687,136 +740,21 @@ internal fun PinnedRealTurniSyncStage(
                             .padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 3.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        // Isolated chapter-boundary hit-test gates (flip only at chapter boundaries -> 0 scroll recompositions!)
-                        // Prevents invisible alpha=0 layers from intercepting taps on Chapter 1 badges or Chapter 3 Row 1!
-                        val headerInteractive by remember(progressProvider) {
-                            derivedStateOf { evaluateCalendarStageLayers(progressProvider()).headerReveal > 0.25f }
-                        }
-                        val calloutsInteractive by remember(progressProvider) {
-                            derivedStateOf { evaluateCalendarStageLayers(progressProvider()).calloutLabelsAlpha > 0.25f }
-                        }
-                        val paletteInteractive by remember(progressProvider) {
-                            derivedStateOf { evaluateCalendarStageLayers(progressProvider()).paletteStripReveal > 0.25f }
-                        }
-
-                        // 1. REAL TurniSync Calendar Top Header (< Novembre 2026 >  [Work]  [Gear])
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer {
-                                    val r = evaluateCalendarStageLayers(progressProvider()).headerReveal
-                                    alpha = r
-                                    translationY = -18f * density * (1f - r)
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.88f, passThroughWhenDisabled = true) {
-                                            leftChevMotion.trigger(420)
-                                            scope.launch {
-                                                monthNudgeAnim.snapTo(-1f)
-                                                monthNudgeAnim.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 420f))
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    SiteIconMotion("chevron-left", null, Modifier.size(13.dp), TextSecondary, leftChevMotion.progress)
-                                }
-                                Row(
-                                    modifier = Modifier.graphicsLayer {
-                                        translationX = monthNudgeAnim.value * 5f * density
-                                    },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = monthLabel,
-                                        color = TextPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = yearLabel,
-                                        color = BrandInk,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.88f, passThroughWhenDisabled = true) {
-                                            rightChevMotion.trigger(420)
-                                            scope.launch {
-                                                monthNudgeAnim.snapTo(1f)
-                                                monthNudgeAnim.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 420f))
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    SiteIconMotion("chevron-right", null, Modifier.size(13.dp), TextSecondary, rightChevMotion.progress)
-                                }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .graphicsLayer {
-                                            val focus = evaluateCalendarStageLayers(progressProvider()).workChipFocus
-                                            val s = 1f + 0.06f * focus
-                                            scaleX = s
-                                            scaleY = s
-                                        }
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(ObsidianSurface)
-                                        .border(1.dp, ObsidianPrimary.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
-                                        .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.94f, passThroughWhenDisabled = true) { workChipMotion.trigger(560) }
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        SiteIconMotion(workIconKey, null, Modifier.size(12.dp), BrandInk, workChipMotion.progress)
-                                        Text(
-                                            text = workName.ifBlank { "Il mio lavoro" },
-                                            color = TextPrimary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 104.dp),
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.88f, passThroughWhenDisabled = true) {
-                                            gearMotion.trigger(620)
-                                            onDockIconTapped("settings")
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    SiteIconMotion("settings", null, Modifier.size(15.dp), TextSecondary, gearMotion.progress)
-                                }
-                            }
-                        }
+                        // 1. Isolated REAL TurniSync Calendar Top Header (zero mid-scroll recompositions!)
+                        StageCalendarHeader(
+                            progressProvider = progressProvider,
+                            interactive = interactive,
+                            monthLabel = monthLabel,
+                            yearLabel = yearLabel,
+                            workName = workName,
+                            workIconKey = workIconKey,
+                            leftChevMotion = leftChevMotion,
+                            rightChevMotion = rightChevMotion,
+                            workChipMotion = workChipMotion,
+                            gearMotion = gearMotion,
+                            monthNudgeAnim = monthNudgeAnim,
+                            onSettingsTapped = { onDockIconTapped("settings") },
+                        )
 
                         // 2. SINGLE-CANVAS GPU-ACCELERATED AUTHENTIC TURNYSYNC 2-WEEK CALENDAR STAGE
                         // Matches GesturePractice's exact 180dp height 1:1 (22dp header + 158dp grid) across
@@ -953,7 +891,7 @@ internal fun PinnedRealTurniSyncStage(
                                 }
                             }
 
-                            // A. Calendar Card Background + Seam-Free Clipped Weekend Column Transitions
+                            // A. Calendar Card Background + Fast-Path Geometry Weekend Columns (zero Skia stencil clip during scroll!)
                             drawRoundRect(
                                 color = animSurface,
                                 topLeft = Offset.Zero,
@@ -961,20 +899,64 @@ internal fun PinnedRealTurniSyncStage(
                                 cornerRadius = CornerRadius(cardRadius),
                             )
 
-                            // Clip card interior (weekend columns, Today highlight, weekday header & reorder wrap)
-                            // to the exact rounded card perimeter -> ZERO double-alpha seams & crisp edge wrap!
-                            drawContext.canvas.save()
-                            drawContext.canvas.clipPath(cardClipPath)
+                            val useStencilClip = weekReordering || layers.weekendTintReveal < 0.999f
+                            if (useStencilClip) {
+                                drawContext.canvas.save()
+                                drawContext.canvas.clipPath(cardClipPath)
+                            }
 
                             if (layers.weekendTintReveal > 0.005f) {
-                                val sweepH = h * (0.25f + 0.75f * layers.weekendTintReveal)
+                                val sweepH = if (layers.weekendTintReveal >= 0.999f) h else h * (0.25f + 0.75f * layers.weekendTintReveal)
                                 val baseColColor = animWeekend.copy(alpha = animWeekend.alpha * layers.weekendTintReveal)
-                                if (!weekReordering) {
+                                if (!useStencilClip) {
+                                    if (abs(cachedWeekendW - w) > 0.5f ||
+                                        abs(cachedWeekendH - h) > 0.5f ||
+                                        cachedWeekendMonday != weekStartMonday
+                                    ) {
+                                        cachedWeekendW = w
+                                        cachedWeekendH = h
+                                        cachedWeekendMonday = weekStartMonday
+                                        val cr = CornerRadius(cardRadius)
+                                        weekendPath.reset()
+                                        if (weekStartMonday) {
+                                            weekendPath.addRoundRect(
+                                                RoundRect(
+                                                    left = 5f * cellW,
+                                                    top = 0f,
+                                                    right = w,
+                                                    bottom = h,
+                                                    topRightCornerRadius = cr,
+                                                    bottomRightCornerRadius = cr,
+                                                ),
+                                            )
+                                        } else {
+                                            weekendPath.addRoundRect(
+                                                RoundRect(
+                                                    left = 0f,
+                                                    top = 0f,
+                                                    right = cellW,
+                                                    bottom = h,
+                                                    topLeftCornerRadius = cr,
+                                                    bottomLeftCornerRadius = cr,
+                                                ),
+                                            )
+                                            weekendPath.addRoundRect(
+                                                RoundRect(
+                                                    left = 6f * cellW,
+                                                    top = 0f,
+                                                    right = w,
+                                                    bottom = h,
+                                                    topRightCornerRadius = cr,
+                                                    bottomRightCornerRadius = cr,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    drawPath(weekendPath, baseColColor)
+                                } else if (!weekReordering) {
                                     if (weekStartMonday) {
-                                        // S (col 5) + D (col 6) as one uninterrupted seam-free rectangle
                                         drawRect(baseColColor, Offset(5f * cellW, 0f), Size(2f * cellW, sweepH))
                                     } else {
-                                        // D (col 0) + S (col 6) clipped crisply to outer rounded corners
                                         drawRect(baseColColor, Offset(0f, 0f), Size(cellW, sweepH))
                                         drawRect(baseColColor, Offset(6f * cellW, 0f), Size(cellW, sweepH))
                                     }
@@ -1059,12 +1041,45 @@ internal fun PinnedRealTurniSyncStage(
                             val todayIdx = cellIndices.todayIndex
                             val todayCellLeft = (cellColPos[todayIdx] * cellW + dpPx(1f)).coerceIn(dpPx(1f), w - cellW + dpPx(1f))
                             val todayCellTop = gridTop + cellRowPos[todayIdx] * cellH + dpPx(1f)
-                            drawRoundRect(
-                                color = animTodayFill.copy(alpha = animTodayFill.alpha * cellAlpha[todayIdx]),
-                                topLeft = Offset(todayCellLeft, todayCellTop),
-                                size = Size(cellW - dpPx(2f), cellH - dpPx(2f)),
-                                cornerRadius = CornerRadius(dpPx(10f)),
-                            )
+                            val todayColor = animTodayFill.copy(alpha = animTodayFill.alpha * cellAlpha[todayIdx])
+                            if (!useStencilClip && todayIdx == 7) {
+                                bandClipPath.reset()
+                                bandClipPath.addRoundRect(
+                                    RoundRect(
+                                        left = todayCellLeft,
+                                        top = todayCellTop,
+                                        right = todayCellLeft + cellW - dpPx(2f),
+                                        bottom = todayCellTop + cellH - dpPx(2f),
+                                        topLeftCornerRadius = CornerRadius(dpPx(10f)),
+                                        topRightCornerRadius = CornerRadius(dpPx(10f)),
+                                        bottomRightCornerRadius = CornerRadius(dpPx(10f)),
+                                        bottomLeftCornerRadius = CornerRadius((cardRadius - dpPx(1f)).coerceAtLeast(dpPx(10f))),
+                                    ),
+                                )
+                                drawPath(bandClipPath, todayColor)
+                            } else if (!useStencilClip && todayIdx == 13) {
+                                bandClipPath.reset()
+                                bandClipPath.addRoundRect(
+                                    RoundRect(
+                                        left = todayCellLeft,
+                                        top = todayCellTop,
+                                        right = todayCellLeft + cellW - dpPx(2f),
+                                        bottom = todayCellTop + cellH - dpPx(2f),
+                                        topLeftCornerRadius = CornerRadius(dpPx(10f)),
+                                        topRightCornerRadius = CornerRadius(dpPx(10f)),
+                                        bottomRightCornerRadius = CornerRadius((cardRadius - dpPx(1f)).coerceAtLeast(dpPx(10f))),
+                                        bottomLeftCornerRadius = CornerRadius(dpPx(10f)),
+                                    ),
+                                )
+                                drawPath(bandClipPath, todayColor)
+                            } else {
+                                drawRoundRect(
+                                    color = todayColor,
+                                    topLeft = Offset(todayCellLeft, todayCellTop),
+                                    size = Size(cellW - dpPx(2f), cellH - dpPx(2f)),
+                                    cornerRadius = CornerRadius(dpPx(10f)),
+                                )
+                            }
 
                             // Directional cobalt header sweep track while toggling Lunedì <-> Domenica
                             if (weekReordering) {
@@ -1079,40 +1094,53 @@ internal fun PinnedRealTurniSyncStage(
                                 )
                             }
 
-                            // Weekday Header Row: physically tracks all 7 real days + Sunday ("D") highlight wrap-around!
+                            // Weekday Header Row: zero-allocation fast path during steady scroll!
                             val headerCenterY = headerH * 0.54f
-                            for (weekdayMon0 in 0 until 7) {
-                                val letter = italianWeekLetters[weekdayMon0]
-                                val isWeekend = weekdayMon0 >= 5
-                                val hm = if (weekReordering) {
-                                    evaluateWeekHeaderMotion(weekdayMon0, weekStartMonday, wt)
-                                } else {
+                            if (!weekReordering) {
+                                paint.textSize = dpPx(10.5f) * fontScale
+                                paint.typeface = Typeface.DEFAULT_BOLD
+                                paint.textAlign = Paint.Align.CENTER
+                                val brandInkArgb = brandInk.toArgb()
+                                val secInkArgb = textSecondary.toArgb()
+                                val headerBaseY = headerCenterY - prebakedHeaderBaselineDelta
+                                for (weekdayMon0 in 0 until 7) {
                                     val c = if (weekStartMonday) weekdayMon0 else (weekdayMon0 + 1) % 7
-                                    WeekHeaderMotion(c.toFloat(), 0f, 1f, 1f, 0f)
-                                }
-                                if (hm.alpha <= 0.008f) continue
-                                val hcx = hm.columnPosition * cellW + cellW * 0.5f
-                                val hcy = headerCenterY - hm.liftFraction * dpPx(4.5f)
-                                // Signature cobalt halo pill behind "D" as it lands at the start/end of the week!
-                                if (hm.highlightHalo > 0.01f) {
-                                    val pillW = dpPx(20f) * (0.85f + 0.15f * hm.highlightHalo)
-                                    val pillH = dpPx(15.5f) * (0.85f + 0.15f * hm.highlightHalo)
-                                    drawRoundRect(
-                                        color = brand.copy(alpha = 0.28f * hm.highlightHalo),
-                                        topLeft = Offset(hcx - pillW * 0.5f, hcy - pillH * 0.5f),
-                                        size = Size(pillW, pillH),
-                                        cornerRadius = CornerRadius(pillH * 0.5f),
+                                    paint.color = if (weekdayMon0 >= 5) brandInkArgb else secInkArgb
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        italianWeekLetters[weekdayMon0],
+                                        c * cellW + cellW * 0.5f,
+                                        headerBaseY,
+                                        paint,
                                     )
                                 }
-                                drawCenteredText(
-                                    text = letter,
-                                    cx = hcx,
-                                    cy = hcy,
-                                    fontSp = 10.5f * hm.scale,
-                                    color = if (isWeekend) brandInk else textSecondary,
-                                    bold = true,
-                                    alpha = hm.alpha,
-                                )
+                            } else {
+                                for (weekdayMon0 in 0 until 7) {
+                                    val letter = italianWeekLetters[weekdayMon0]
+                                    val isWeekend = weekdayMon0 >= 5
+                                    val hm = evaluateWeekHeaderMotion(weekdayMon0, weekStartMonday, wt)
+                                    if (hm.alpha <= 0.008f) continue
+                                    val hcx = hm.columnPosition * cellW + cellW * 0.5f
+                                    val hcy = headerCenterY - hm.liftFraction * dpPx(4.5f)
+                                    if (hm.highlightHalo > 0.01f) {
+                                        val pillW = dpPx(20f) * (0.85f + 0.15f * hm.highlightHalo)
+                                        val pillH = dpPx(15.5f) * (0.85f + 0.15f * hm.highlightHalo)
+                                        drawRoundRect(
+                                            color = brand.copy(alpha = 0.28f * hm.highlightHalo),
+                                            topLeft = Offset(hcx - pillW * 0.5f, hcy - pillH * 0.5f),
+                                            size = Size(pillW, pillH),
+                                            cornerRadius = CornerRadius(pillH * 0.5f),
+                                        )
+                                    }
+                                    drawCenteredText(
+                                        text = letter,
+                                        cx = hcx,
+                                        cy = hcy,
+                                        fontSp = 10.5f * hm.scale,
+                                        color = if (isWeekend) brandInk else textSecondary,
+                                        bold = true,
+                                        alpha = hm.alpha,
+                                    )
+                                }
                             }
 
                             // Ghost fade-out for exiting/wrapping edge dates (keeping their OWN real date shift!)
@@ -1167,51 +1195,26 @@ internal fun PinnedRealTurniSyncStage(
                                 )
                             }
 
-                            // Evaluate all 8 kinetic detail transforms ONCE per frame (zero allocations;
-                            // every detail flies dynamically from outside all sides during Ch0->Ch1
-                            // and stays 100% preserved across Ch1, Ch2, Ch3 handoff, and Ch4!)
-                            val overtimeTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.OVERTIME,
-                                progress,
-                                cellIndices.overtimeIndex % 7,
-                            )
-                            val travelTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.TRAVEL,
-                                progress,
-                                cellIndices.travelIndex % 7,
-                            )
-                            val overtimeTravelTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.OVERTIME_TRAVEL,
-                                progress,
-                                cellIndices.overtimeTravelIndex % 7,
-                            )
-                            val bellTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.BELL,
-                                progress,
-                                cellIndices.bellIndex % 7,
-                            )
-                            val noteTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.NOTE,
-                                progress,
-                                cellIndices.noteIndex % 7,
-                            )
-                            val tagTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.TAG,
-                                progress,
-                                cellIndices.tagIndex % 7,
-                            )
-                            val holidayTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.HOLIDAY,
-                                progress,
-                                cellIndices.holidayIndex % 7,
-                            )
-                            val extraDotsTf = evaluateStageDetailFlyIn(
-                                StageDetailKind.EXTRA_DOTS,
-                                progress,
-                                cellIndices.extraDotsIndex % 7,
-                            )
+                            // Short-circuit detail evaluation when p <= 1.30f (saves 8 transform calls per frame in Ch0..Ch1!)
+                            val showDetails = progress > 1.30f
+                            val overtimeTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress, cellIndices.overtimeIndex % 7) else null
+                            val travelTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.TRAVEL, progress, cellIndices.travelIndex % 7) else null
+                            val overtimeTravelTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.OVERTIME_TRAVEL, progress, cellIndices.overtimeTravelIndex % 7) else null
+                            val bellTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.BELL, progress, cellIndices.bellIndex % 7) else null
+                            val noteTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.NOTE, progress, cellIndices.noteIndex % 7) else null
+                            val tagTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.TAG, progress, cellIndices.tagIndex % 7) else null
+                            val holidayTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.HOLIDAY, progress, cellIndices.holidayIndex % 7) else null
+                            val extraDotsTf = if (showDetails) evaluateStageDetailFlyIn(StageDetailKind.EXTRA_DOTS, progress, cellIndices.extraDotsIndex % 7) else null
 
-                            // Day Numbers + Today Pill + Interactive Feature Spotlight Rings
+                            // Day Numbers + Today Pill + Interactive Feature Spotlight Rings (zero-allocation fast path!)
+                            val fastDayText = !weekReordering && spotlightAmt <= 0.01f
+                            if (fastDayText) {
+                                paint.textSize = dpPx(12.5f) * fontScale
+                                paint.typeface = Typeface.DEFAULT_BOLD
+                                paint.textAlign = Paint.Align.LEFT
+                            }
+                            val onBrandArgb = onBrand.toArgb()
+                            val textPrimaryArgb = textPrimary.toArgb()
                             for (idx in 0 until 14) {
                                 val cAlpha = cellAlpha[idx]
                                 if (cAlpha <= 0.008f) continue
@@ -1229,33 +1232,32 @@ internal fun PinnedRealTurniSyncStage(
                                 val isOvertimeTravelCell = idx == cellIndices.overtimeTravelIndex
                                 val isDotsCell = idx == cellIndices.extraDotsIndex
 
-                                // Interactive feature spotlight ring when user taps a micro-badge (or Ch1 auto-hint)
-                                val isSpotlit = spotlightAmt > 0.01f && (
-                                    (spotlightFeature == "overtime" && (isOvertimeCell || isOvertimeTravelCell)) ||
+                                if (spotlightAmt > 0.01f) {
+                                    val isSpotlit = (spotlightFeature == "overtime" && (isOvertimeCell || isOvertimeTravelCell)) ||
                                         (spotlightFeature == "travel" && (isTravelCell || isOvertimeTravelCell)) ||
                                         (spotlightFeature == "bell" && isBell) ||
                                         (spotlightFeature == "dots" && isDotsCell) ||
                                         (spotlightFeature == "note" && isNote) ||
                                         (spotlightFeature == "tag" && isTag) ||
                                         (spotlightFeature == "holiday" && isHoliday)
-                                    )
-                                if (isSpotlit) {
-                                    val spotFill = if (spotlightFeature == "holiday") holidayInk else brand
-                                    val spotStroke = if (spotlightFeature == "holiday") holidayInk else brandInk
-                                    val spotA = spotlightAmt * cAlpha
-                                    drawRoundRect(
-                                        color = spotFill.copy(alpha = 0.18f * spotA),
-                                        topLeft = Offset(x + dpPx(1.5f), y + dpPx(1.5f)),
-                                        size = Size(cellW - dpPx(3f), cellH - dpPx(3f)),
-                                        cornerRadius = CornerRadius(dpPx(10f)),
-                                    )
-                                    drawRoundRect(
-                                        color = spotStroke.copy(alpha = 0.88f * spotA),
-                                        topLeft = Offset(x + dpPx(1.5f), y + dpPx(1.5f)),
-                                        size = Size(cellW - dpPx(3f), cellH - dpPx(3f)),
-                                        cornerRadius = CornerRadius(dpPx(10f)),
-                                        style = Stroke(dpPx(1.6f)),
-                                    )
+                                    if (isSpotlit) {
+                                        val spotFill = if (spotlightFeature == "holiday") holidayInk else brand
+                                        val spotStroke = if (spotlightFeature == "holiday") holidayInk else brandInk
+                                        val spotA = spotlightAmt * cAlpha
+                                        drawRoundRect(
+                                            color = spotFill.copy(alpha = 0.18f * spotA),
+                                            topLeft = Offset(x + dpPx(1.5f), y + dpPx(1.5f)),
+                                            size = Size(cellW - dpPx(3f), cellH - dpPx(3f)),
+                                            cornerRadius = CornerRadius(dpPx(10f)),
+                                        )
+                                        drawRoundRect(
+                                            color = spotStroke.copy(alpha = 0.88f * spotA),
+                                            topLeft = Offset(x + dpPx(1.5f), y + dpPx(1.5f)),
+                                            size = Size(cellW - dpPx(3f), cellH - dpPx(3f)),
+                                            cornerRadius = CornerRadius(dpPx(10f)),
+                                            style = Stroke(dpPx(1.6f)),
+                                        )
+                                    }
                                 }
 
                                 if (isToday) {
@@ -1267,29 +1269,52 @@ internal fun PinnedRealTurniSyncStage(
                                     )
                                 }
 
-                                val dayInk = when {
-                                    isToday -> onBrand
-                                    isBell && bellTf.attachWeld > 0.01f -> lerp(textPrimary, amber, bellTf.attachWeld)
-                                    else -> textPrimary
+                                val bellWeld = bellTf?.attachWeld ?: 0f
+                                if (!weekReordering && cellScale[idx] == 1f) {
+                                    val inkArgb = when {
+                                        isToday -> onBrandArgb
+                                        isBell && bellWeld > 0.01f -> lerp(textPrimary, amber, bellWeld).toArgb()
+                                        else -> textPrimaryArgb
+                                    }
+                                    if (!fastDayText) {
+                                        paint.textSize = dpPx(12.5f) * fontScale
+                                        paint.typeface = Typeface.DEFAULT_BOLD
+                                        paint.textAlign = Paint.Align.LEFT
+                                    }
+                                    paint.color = inkArgb
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        dayNumbers[idx],
+                                        cx - prebakedDayOffsetX[idx],
+                                        numY - prebakedDayOffsetY[idx],
+                                        paint,
+                                    )
+                                } else {
+                                    val dayInk = when {
+                                        isToday -> onBrand
+                                        isBell && bellWeld > 0.01f -> lerp(textPrimary, amber, bellWeld)
+                                        else -> textPrimary
+                                    }
+                                    drawCenteredText(
+                                        text = dayNumbers[idx],
+                                        cx = cx,
+                                        cy = numY,
+                                        fontSp = 12.5f * cellScale[idx],
+                                        color = dayInk,
+                                        bold = true,
+                                        alpha = cAlpha,
+                                        optical = true,
+                                    )
                                 }
-                                drawCenteredText(
-                                    text = dayNumbers[idx],
-                                    cx = cx,
-                                    cy = numY,
-                                    fontSp = 12.5f * cellScale[idx],
-                                    color = dayInk,
-                                    bold = true,
-                                    alpha = cAlpha,
-                                    optical = true,
-                                )
                             }
+                            paint.textAlign = Paint.Align.CENTER
 
-                            // Keep Ch0->Ch1 exploded shift tiles AND Ch1->Ch2 flying detail badges unclipped
-                            // ABOVE the calendar card border (so the card rim NEVER slices across floating tiles
-                            // or inbound badges!); once settled at Ch2 Stile (p >= 1.96f), clip inside card for Lun <-> Dom reorder.
-                            val clipOverlayElements = progress >= 1.96f
-                            if (!clipOverlayElements) {
+                            // Restore stencil clip before airborne Ch0->Ch1 tiles / Ch1->Ch2 flying details (settled p >= 1.78f).
+                            // When !useStencilClip we never called clipPath at all -> draw border cleanly right here!
+                            val clipOverlayElements = useStencilClip && progress >= 1.78f
+                            if (useStencilClip && !clipOverlayElements) {
                                 drawContext.canvas.restore()
+                            }
+                            if (!clipOverlayElements) {
                                 drawRoundRect(
                                     color = borderCol.copy(alpha = 0.50f),
                                     topLeft = Offset.Zero,
@@ -1302,11 +1327,26 @@ internal fun PinnedRealTurniSyncStage(
                             // B. 14 HARDWARE-BLITTED AUTHENTIC SHIFT TILES (DATE-ANCHORED + DYNAMIC CORNER WELDING!)
                             val chipAlphaMod = if (hasUserModels) 1f else 0.94f
                             val tileCornerR = dpPx(5f)
+                            val tilesSettled = progress >= 0.68f
 
                             for (idx in 0 until 14) {
-                                val tf = evaluateTileFlyIn(idx, progress)
+                                val tfX: Float
+                                val tfY: Float
+                                val tfRot: Float
+                                val tfScale: Float
+                                val tfAlpha: Float
+                                if (tilesSettled) {
+                                    tfX = 0f; tfY = 0f; tfRot = 0f; tfScale = 1f; tfAlpha = 1f
+                                } else {
+                                    val tf = evaluateTileFlyIn(idx, progress)
+                                    tfX = tf.offsetXFraction
+                                    tfY = tf.offsetYFraction
+                                    tfRot = tf.rotationZ
+                                    tfScale = tf.scale
+                                    tfAlpha = tf.alpha
+                                }
                                 val cAlpha = cellAlpha[idx]
-                                if (tf.alpha <= 0.008f || cAlpha <= 0.008f) continue
+                                if (tfAlpha <= 0.008f || cAlpha <= 0.008f) continue
 
                                 val col = idx % 7
                                 val row = idx / 7
@@ -1316,12 +1356,14 @@ internal fun PinnedRealTurniSyncStage(
                                 val tileTop = y + dpPx(27f)
 
                                 val defIdx = datePatternIndices[idx] % baked.roundedTiles.size
-                                val footerDetailTf = when (idx) {
-                                    cellIndices.overtimeIndex -> overtimeTf
-                                    cellIndices.travelIndex -> travelTf
-                                    cellIndices.overtimeTravelIndex -> overtimeTravelTf
-                                    else -> null
-                                }
+                                val footerDetailTf = if (showDetails) {
+                                    when (idx) {
+                                        cellIndices.overtimeIndex -> overtimeTf
+                                        cellIndices.travelIndex -> travelTf
+                                        cellIndices.overtimeTravelIndex -> overtimeTravelTf
+                                        else -> null
+                                    }
+                                } else null
                                 val weld = footerDetailTf?.attachWeld ?: 0f
                                 val impact = footerDetailTf?.impactPulse ?: 0f
 
@@ -1336,22 +1378,22 @@ internal fun PinnedRealTurniSyncStage(
                                 val dockScale = 1f + 0.024f * impact
                                 val dockNudgeY = dpPx(1.1f) * impact
 
-                                val tx = tf.offsetXFraction * chipW * 1.18f
+                                val tx = tfX * chipW * 1.18f
                                 val flyYUnit = if (row == 0) dpPx(30f) else chipH
-                                val ty = tf.offsetYFraction * flyYUnit * 1.38f + timeLiftY + dockNudgeY
-                                val sx = tf.scale * cellScale[idx] * timeScaleX * dockScale
-                                val sy = tf.scale * cellScale[idx] * timeScaleY * dockScale
-                                val tileAlpha = tf.alpha * cAlpha * chipAlphaMod
+                                val ty = tfY * flyYUnit * 1.38f + timeLiftY + dockNudgeY
+                                val sx = tfScale * cellScale[idx] * timeScaleX * dockScale
+                                val sy = tfScale * cellScale[idx] * timeScaleY * dockScale
+                                val tileAlpha = tfAlpha * cAlpha * chipAlphaMod
 
                                 bitmapPaint.alpha = (tileAlpha * 255f).roundToInt().coerceIn(0, 255)
 
-                                val needsMatrix = tx != 0f || ty != 0f || tf.rotationZ != 0f || sx != 1f || sy != 1f
+                                val needsMatrix = tx != 0f || ty != 0f || tfRot != 0f || sx != 1f || sy != 1f
                                 if (needsMatrix) {
                                     val pivotX = tileLeft + chipW * 0.5f
                                     val pivotY = tileTop + chipH * 0.5f
                                     drawContext.canvas.save()
                                     drawContext.canvas.translate(pivotX + tx, pivotY + ty)
-                                    if (tf.rotationZ != 0f) drawContext.canvas.rotate(tf.rotationZ)
+                                    if (tfRot != 0f) drawContext.canvas.rotate(tfRot)
                                     if (sx != 1f || sy != 1f) drawContext.canvas.scale(sx, sy)
                                     drawContext.canvas.translate(-pivotX, -pivotY)
                                 }
@@ -1492,7 +1534,7 @@ internal fun PinnedRealTurniSyncStage(
                             }
 
                             // 1. Overtime (+1h) flying in from far-left / lower-left
-                            drawFlyingFooterBand(
+                            if (overtimeTf != null) drawFlyingFooterBand(
                                 cellIdx = cellIndices.overtimeIndex,
                                 detailTf = overtimeTf,
                                 fill = overtimeBand,
@@ -1501,7 +1543,7 @@ internal fun PinnedRealTurniSyncStage(
                             )
 
                             // 2. Pure Travel (TR) flying in from bottom-left
-                            drawFlyingFooterBand(
+                            if (travelTf != null) drawFlyingFooterBand(
                                 cellIdx = cellIndices.travelIndex,
                                 detailTf = travelTf,
                                 fill = travelBand,
@@ -1510,7 +1552,7 @@ internal fun PinnedRealTurniSyncStage(
                             )
 
                             // 3. Split Overtime + Travel (+1h | TR, exact NativeMonthCanvas 1.0 : 0.59 share!)
-                            run {
+                            if (overtimeTravelTf != null) run {
                                 val cellIdx = cellIndices.overtimeTravelIndex
                                 val cAlpha = cellAlpha[cellIdx]
                                 val a = overtimeTravelTf.alpha * cAlpha * chipAlphaMod
@@ -1623,7 +1665,7 @@ internal fun PinnedRealTurniSyncStage(
                             }
 
                             // 4. Multi-Shift Overflow Micro-Pill (• •) flying in from bottom-center-right
-                            run {
+                            if (extraDotsTf != null) run {
                                 val cellIdx = cellIndices.extraDotsIndex
                                 val cAlpha = cellAlpha[cellIdx]
                                 val a = extraDotsTf.alpha * cAlpha
@@ -1676,7 +1718,7 @@ internal fun PinnedRealTurniSyncStage(
                             }
 
                             // 5. Holiday Red Rounded Frame (Festa) flying in from far-right / upper-right (or far-left on Sun-start)
-                            run {
+                            if (holidayTf != null) run {
                                 val cellIdx = cellIndices.holidayIndex
                                 val cAlpha = cellAlpha[cellIdx]
                                 val a = holidayTf.alpha * cAlpha
@@ -1719,7 +1761,7 @@ internal fun PinnedRealTurniSyncStage(
                             val sideIconOffsetX = dpPx(calendarDateRowSideIconOffsetDp(cellW / px, 10f, 18f))
 
                             // 6. On-Call Bell (Reperibilità) flying in from bottom-right with chime ring settle
-                            run {
+                            if (bellTf != null) run {
                                 val cellIdx = cellIndices.bellIndex
                                 val cAlpha = cellAlpha[cellIdx]
                                 val a = bellTf.alpha * cAlpha
@@ -1758,7 +1800,7 @@ internal fun PinnedRealTurniSyncStage(
                             }
 
                             // 7. Day Note (Nota) flying in from top-left
-                            run {
+                            if (noteTf != null) run {
                                 val cellIdx = cellIndices.noteIndex
                                 val cAlpha = cellAlpha[cellIdx]
                                 val a = noteTf.alpha * cAlpha
@@ -1790,7 +1832,7 @@ internal fun PinnedRealTurniSyncStage(
                             }
 
                             // 8. Day Tag (Etichetta) flying in from top-right
-                            run {
+                            if (tagTf != null) run {
                                 val cellIdx = cellIndices.tagIndex
                                 val cAlpha = cellAlpha[cellIdx]
                                 val a = tagTf.alpha * cAlpha
@@ -1834,228 +1876,49 @@ internal fun PinnedRealTurniSyncStage(
                             }
                         }
 
-                        // 3. Contextual Morphing Bottom Rail (Callouts / Palette Strip / Real TurniDock)
+                        // 3. Contextual Morphing Bottom Rail — isolated leaf composables prevent stage recomposition on scroll!
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(railHeight),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Chapter 1 Interactive Micro-Legend (2 compact rows: 7 live-linked visual signifiers!)
                             val compactBadgeFont = densityObj.fontScale > 1.08f || maxWidth < 312.dp
                             val holidayDayText = dayNumbers.getOrElse(cellIndices.holidayIndex) { "6" }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        val a = evaluateCalendarStageLayers(progressProvider()).calloutLabelsAlpha
-                                        alpha = a
-                                        translationY = 10f * density * (1f - a)
-                                    },
-                                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(
-                                        if (compactBadgeFont) 4.dp else 5.dp,
-                                        Alignment.CenterHorizontally,
-                                    ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val badgesEnabled = interactive && calloutsInteractive
-                                    MicroDetailBadge(
-                                        tag = "+1h",
-                                        label = if (compactBadgeFont) "Extra" else "Ore extra",
-                                        fill = overtimeBand,
-                                        ink = overtimeText,
-                                        compact = compactBadgeFont,
-                                        active = spotlightFeature == "overtime",
-                                        enabled = badgesEnabled,
-                                        onClick = { pulseStageFeature("overtime") },
-                                    )
-                                    MicroDetailBadge(
-                                        tag = "TR",
-                                        label = if (compactBadgeFont) "Trasf." else "Trasferta",
-                                        fill = travelBand,
-                                        ink = travelText,
-                                        compact = compactBadgeFont,
-                                        active = spotlightFeature == "travel",
-                                        enabled = badgesEnabled,
-                                        onClick = { pulseStageFeature("travel") },
-                                    )
-                                    MicroDetailBadge(
-                                        icon = "bell",
-                                        label = if (compactBadgeFont) "Reper." else "Reperibilità",
-                                        fill = Color(palette.onCall.fill),
-                                        ink = Color(palette.onCall.ink),
-                                        compact = compactBadgeFont,
-                                        active = spotlightFeature == "bell",
-                                        enabled = badgesEnabled,
-                                        onClick = { pulseStageFeature("bell") },
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(
-                                        if (compactBadgeFont) 4.dp else 5.dp,
-                                        Alignment.CenterHorizontally,
-                                    ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val badgesEnabled = interactive && calloutsInteractive
-                                    MicroDetailBadge(
-                                        tag = "• •",
-                                        label = if (compactBadgeFont) "Turni" else "Più turni",
-                                        fill = ObsidianPrimarySubtle,
-                                        ink = BrandInk,
-                                        compact = compactBadgeFont,
-                                        active = spotlightFeature == "dots",
-                                        enabled = badgesEnabled,
-                                        onClick = { pulseStageFeature("dots") },
-                                    )
-                                    MicroDetailBadge(
-                                        icon = "message",
-                                        label = "Nota",
-                                        fill = Color(palette.secondaryContainer),
-                                        ink = secondaryInk,
-                                        compact = compactBadgeFont,
-                                        active = spotlightFeature == "note",
-                                        enabled = badgesEnabled,
-                                        onClick = { pulseStageFeature("note") },
-                                    )
-                                    MicroDetailBadge(
-                                        icon = "tag",
-                                        label = if (compactBadgeFont) "Tag" else "Etichetta",
-                                        fill = Color(palette.secondaryContainer),
-                                        ink = secondaryInk,
-                                        compact = compactBadgeFont,
-                                        active = spotlightFeature == "tag",
-                                        enabled = badgesEnabled,
-                                        onClick = { pulseStageFeature("tag") },
-                                    )
-                                    MicroDetailBadge(
-                                        tag = holidayDayText,
-                                        label = "Festa",
-                                        fill = Color.Transparent,
-                                        ink = textPrimary,
-                                        outlinedBorderColor = holidayInk,
-                                        activeAccent = holidayInk,
-                                        compact = compactBadgeFont,
-                                        active = spotlightFeature == "holiday",
-                                        enabled = badgesEnabled,
-                                        onClick = { pulseStageFeature("holiday") },
-                                    )
-                                }
-                            }
+                            StageMicroDetailLegend(
+                                progressProvider = progressProvider,
+                                interactive = interactive,
+                                compactBadgeFont = compactBadgeFont,
+                                holidayDayText = holidayDayText,
+                                overtimeBand = overtimeBand,
+                                overtimeText = overtimeText,
+                                travelBand = travelBand,
+                                travelText = travelText,
+                                palette = palette,
+                                secondaryInk = secondaryInk,
+                                holidayInk = holidayInk,
+                                textPrimary = textPrimary,
+                                spotlightFeature = spotlightFeature,
+                                onPulseFeature = ::pulseStageFeature,
+                            )
 
-                            // Chapter 1 (Lavoro) Narrow Centered Authentic Shift Carousel
-                            val stripTileW = (43f * fontScale.coerceIn(1f, 1.16f)).dp
-                            val stripTileH = (30f * fontScale.coerceIn(1f, 1.20f)).dp
-                            val carouselScrollState = rememberScrollState()
-                            Row(
-                                modifier = Modifier
-                                    .wrapContentWidth(Alignment.CenterHorizontally)
-                                    .widthIn(max = maxWidth)
-                                    .graphicsLayer {
-                                        val r = evaluateCalendarStageLayers(progressProvider()).paletteStripReveal
-                                        alpha = r
-                                        translationY = 12f * density * (1f - r)
-                                        scaleX = 0.95f + 0.05f * r
-                                        scaleY = 0.95f + 0.05f * r
-                                    }
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ObsidianSurface)
-                                    .border(0.85.dp, ObsidianBorder.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
-                                    .horizontalScroll(carouselScrollState)
-                                    .padding(horizontal = 5.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val tileCount = activeModels.size
-                                repeat(tileCount) { idx ->
-                                    val tone = tileTones[idx % tileTones.size]
-                                    Box(
-                                        modifier = Modifier
-                                            .width(stripTileW)
-                                            .height(stripTileH)
-                                            .graphicsLayer {
-                                                val raw = evaluateCalendarStageLayers(progressProvider()).paletteStripReveal
-                                                val delay = (idx.coerceAtMost(6)) * 0.06f
-                                                val localR = ((raw - delay) / (1f - delay).coerceAtLeast(0.35f)).coerceIn(0f, 1f)
-                                                alpha = localR
-                                                translationY = 8f * density * (1f - localR)
-                                                val s = 0.90f + 0.10f * localR
-                                                scaleX = s
-                                                scaleY = s
-                                            }
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(tone.codeFill)
-                                            .dynamicPressClickable(
-                                                enabled = interactive && paletteInteractive,
-                                                pressScale = 0.91f,
-                                                passThroughWhenDisabled = true,
-                                            ) {
-                                                workChipMotion.trigger(460)
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center,
-                                            modifier = Modifier.padding(horizontal = 2.dp),
-                                        ) {
-                                            Text(
-                                                text = compactCodes[idx % compactCodes.size],
-                                                color = tone.codeInk,
-                                                fontSize = 9.5.sp,
-                                                lineHeight = 10.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Clip,
-                                            )
-                                            Text(
-                                                text = startLabels[idx % startLabels.size],
-                                                color = tone.timeInk,
-                                                fontSize = 8.5.sp,
-                                                lineHeight = 9.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Clip,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            StageWorkModelsCarousel(
+                                progressProvider = progressProvider,
+                                interactive = interactive,
+                                maxRailWidth = maxWidth,
+                                fontScale = fontScale,
+                                activeModels = activeModels,
+                                tileTones = tileTones,
+                                compactCodes = compactCodes,
+                                startLabels = startLabels,
+                                onModelTapped = { workChipMotion.trigger(460) },
+                            )
 
-                            // Chapter 4: Dynamic liquid-metaball TurniDock rising & pinching off its 4 buttons!
-                            if (mountDock) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(railHeight),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    TurniDock(
-                                        calendarSelected = true,
-                                        onCalendar = { onDockIconTapped("calendar") },
-                                        onStatistics = { onDockIconTapped("report") },
-                                        onEdit = { onDockIconTapped("edit") },
-                                        onModels = { onDockIconTapped("clock") },
-                                        entranceProgress = { evaluateCalendarStageLayers(progressProvider()).dockReveal },
-                                        rippleTriggerKey = dockRippleTriggerKey,
-                                        modifier = Modifier
-                                            .requiredHeight(92.dp)
-                                            .graphicsLayer {
-                                                val baseScale = 0.72f
-                                                scaleX = baseScale
-                                                scaleY = baseScale
-                                            },
-                                    )
-                                }
-                            }
+                            StageDockHost(
+                                progressProvider = progressProvider,
+                                railHeight = railHeight,
+                                onDockIconTapped = onDockIconTapped,
+                            )
                         }
                     }
 
@@ -2090,6 +1953,424 @@ internal fun PinnedRealTurniSyncStage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StageHolidayAutoSpotlightEffect(
+    progressProvider: () -> Float,
+    userTappedBadgeProvider: () -> Boolean,
+    onPulseHoliday: () -> Unit,
+) {
+    var holidayAutoHintPlayed by remember { mutableStateOf(false) }
+    val settledOnCh2 by remember(progressProvider) {
+        derivedStateOf { progressProvider() in 1.90f..2.14f }
+    }
+    LaunchedEffect(settledOnCh2) {
+        if (settledOnCh2 && !holidayAutoHintPlayed && !userTappedBadgeProvider()) {
+            delay(760L)
+            if (!holidayAutoHintPlayed && !userTappedBadgeProvider()) {
+                holidayAutoHintPlayed = true
+                onPulseHoliday()
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageCalendarHeader(
+    progressProvider: () -> Float,
+    interactive: Boolean,
+    monthLabel: String,
+    yearLabel: String,
+    workName: String,
+    workIconKey: String,
+    leftChevMotion: IconMotionController,
+    rightChevMotion: IconMotionController,
+    workChipMotion: IconMotionController,
+    gearMotion: IconMotionController,
+    monthNudgeAnim: Animatable<Float, *>,
+    onSettingsTapped: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val headerInteractive by remember(progressProvider) {
+        derivedStateOf { evaluateCalendarStageLayers(progressProvider()).headerReveal > 0.25f }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val r = evaluateCalendarStageLayers(progressProvider()).headerReveal
+                alpha = r
+                translationY = -18f * density * (1f - r)
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.88f, passThroughWhenDisabled = true) {
+                        leftChevMotion.trigger(420)
+                        scope.launch {
+                            monthNudgeAnim.snapTo(-1f)
+                            monthNudgeAnim.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 420f))
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                SiteIconMotion("chevron-left", null, Modifier.size(13.dp), TextSecondary, leftChevMotion.progress)
+            }
+            Row(
+                modifier = Modifier.graphicsLayer {
+                    translationX = monthNudgeAnim.value * 5f * density
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = monthLabel,
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+                Text(
+                    text = yearLabel,
+                    color = BrandInk,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.88f, passThroughWhenDisabled = true) {
+                        rightChevMotion.trigger(420)
+                        scope.launch {
+                            monthNudgeAnim.snapTo(1f)
+                            monthNudgeAnim.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = 420f))
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                SiteIconMotion("chevron-right", null, Modifier.size(13.dp), TextSecondary, rightChevMotion.progress)
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        val focus = evaluateCalendarStageLayers(progressProvider()).workChipFocus
+                        val s = 1f + 0.06f * focus
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ObsidianSurface)
+                    .border(1.dp, ObsidianPrimary.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
+                    .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.94f, passThroughWhenDisabled = true) { workChipMotion.trigger(560) }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SiteIconMotion(workIconKey, null, Modifier.size(12.dp), BrandInk, workChipMotion.progress)
+                    Text(
+                        text = workName.ifBlank { "Il mio lavoro" },
+                        color = TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 104.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .dynamicPressClickable(enabled = interactive && headerInteractive, pressScale = 0.88f, passThroughWhenDisabled = true) {
+                        gearMotion.trigger(620)
+                        onSettingsTapped()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                SiteIconMotion("settings", null, Modifier.size(15.dp), TextSecondary, gearMotion.progress)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageMicroDetailLegend(
+    progressProvider: () -> Float,
+    interactive: Boolean,
+    compactBadgeFont: Boolean,
+    holidayDayText: String,
+    overtimeBand: Color,
+    overtimeText: Color,
+    travelBand: Color,
+    travelText: Color,
+    palette: TurniPalette,
+    secondaryInk: Color,
+    holidayInk: Color,
+    textPrimary: Color,
+    spotlightFeature: String?,
+    onPulseFeature: (String) -> Unit,
+) {
+    val calloutsInteractive by remember(progressProvider) {
+        derivedStateOf { evaluateCalendarStageLayers(progressProvider()).calloutLabelsAlpha > 0.25f }
+    }
+    val badgesEnabled = interactive && calloutsInteractive
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val a = evaluateCalendarStageLayers(progressProvider()).calloutLabelsAlpha
+                alpha = a
+                translationY = 10f * density * (1f - a)
+            },
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(
+                if (compactBadgeFont) 4.dp else 5.dp,
+                Alignment.CenterHorizontally,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MicroDetailBadge(
+                tag = "+1h",
+                label = if (compactBadgeFont) "Extra" else "Ore extra",
+                fill = overtimeBand,
+                ink = overtimeText,
+                compact = compactBadgeFont,
+                active = spotlightFeature == "overtime",
+                enabled = badgesEnabled,
+                onClick = { onPulseFeature("overtime") },
+            )
+            MicroDetailBadge(
+                tag = "TR",
+                label = if (compactBadgeFont) "Trasf." else "Trasferta",
+                fill = travelBand,
+                ink = travelText,
+                compact = compactBadgeFont,
+                active = spotlightFeature == "travel",
+                enabled = badgesEnabled,
+                onClick = { onPulseFeature("travel") },
+            )
+            MicroDetailBadge(
+                icon = "bell",
+                label = if (compactBadgeFont) "Reper." else "Reperibilità",
+                fill = Color(palette.onCall.fill),
+                ink = Color(palette.onCall.ink),
+                compact = compactBadgeFont,
+                active = spotlightFeature == "bell",
+                enabled = badgesEnabled,
+                onClick = { onPulseFeature("bell") },
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(
+                if (compactBadgeFont) 4.dp else 5.dp,
+                Alignment.CenterHorizontally,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MicroDetailBadge(
+                tag = "• •",
+                label = if (compactBadgeFont) "Turni" else "Più turni",
+                fill = ObsidianPrimarySubtle,
+                ink = BrandInk,
+                compact = compactBadgeFont,
+                active = spotlightFeature == "dots",
+                enabled = badgesEnabled,
+                onClick = { onPulseFeature("dots") },
+            )
+            MicroDetailBadge(
+                icon = "message",
+                label = "Nota",
+                fill = Color(palette.secondaryContainer),
+                ink = secondaryInk,
+                compact = compactBadgeFont,
+                active = spotlightFeature == "note",
+                enabled = badgesEnabled,
+                onClick = { onPulseFeature("note") },
+            )
+            MicroDetailBadge(
+                icon = "tag",
+                label = if (compactBadgeFont) "Tag" else "Etichetta",
+                fill = Color(palette.secondaryContainer),
+                ink = secondaryInk,
+                compact = compactBadgeFont,
+                active = spotlightFeature == "tag",
+                enabled = badgesEnabled,
+                onClick = { onPulseFeature("tag") },
+            )
+            MicroDetailBadge(
+                tag = holidayDayText,
+                label = "Festa",
+                fill = Color.Transparent,
+                ink = textPrimary,
+                outlinedBorderColor = holidayInk,
+                activeAccent = holidayInk,
+                compact = compactBadgeFont,
+                active = spotlightFeature == "holiday",
+                enabled = badgesEnabled,
+                onClick = { onPulseFeature("holiday") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StageWorkModelsCarousel(
+    progressProvider: () -> Float,
+    interactive: Boolean,
+    maxRailWidth: androidx.compose.ui.unit.Dp,
+    fontScale: Float,
+    activeModels: List<ShiftDefinition>,
+    tileTones: List<ShiftColorStyle>,
+    compactCodes: List<String>,
+    startLabels: List<String>,
+    onModelTapped: () -> Unit,
+) {
+    val paletteInteractive by remember(progressProvider) {
+        derivedStateOf { evaluateCalendarStageLayers(progressProvider()).paletteStripReveal > 0.25f }
+    }
+    val stripTileW = (43f * fontScale.coerceIn(1f, 1.16f)).dp
+    val stripTileH = (30f * fontScale.coerceIn(1f, 1.20f)).dp
+    val containerModifier = Modifier
+        .wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = maxRailWidth)
+        .graphicsLayer {
+            val r = evaluateCalendarStageLayers(progressProvider()).paletteStripReveal
+            alpha = r
+            translationY = 12f * density * (1f - r)
+            scaleX = 0.95f + 0.05f * r
+            scaleY = 0.95f + 0.05f * r
+        }
+        .clip(RoundedCornerShape(10.dp))
+        .background(ObsidianSurface)
+        .border(0.85.dp, ObsidianBorder.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
+    val maybeScrollModifier = if (activeModels.size > 5) {
+        containerModifier.horizontalScroll(rememberScrollState())
+    } else {
+        containerModifier
+    }
+    Row(
+        modifier = maybeScrollModifier.padding(horizontal = 5.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(activeModels.size) { idx ->
+            val tone = tileTones[idx % tileTones.size]
+            Box(
+                modifier = Modifier
+                    .width(stripTileW)
+                    .height(stripTileH)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(tone.codeFill)
+                    .dynamicPressClickable(
+                        enabled = interactive && paletteInteractive,
+                        pressScale = 0.91f,
+                        passThroughWhenDisabled = true,
+                        onClick = onModelTapped,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                ) {
+                    Text(
+                        text = compactCodes[idx % compactCodes.size],
+                        color = tone.codeInk,
+                        fontSize = 9.5.sp,
+                        lineHeight = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                    )
+                    Text(
+                        text = startLabels[idx % startLabels.size],
+                        color = tone.timeInk,
+                        fontSize = 8.5.sp,
+                        lineHeight = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageDockHost(
+    progressProvider: () -> Float,
+    railHeight: androidx.compose.ui.unit.Dp,
+    onDockIconTapped: (String) -> Unit,
+) {
+    val nearDock by remember(progressProvider) {
+        derivedStateOf { progressProvider() > 3.05f }
+    }
+    var dockLatched by remember { mutableStateOf(false) }
+    if (nearDock && !dockLatched) dockLatched = true
+
+    val dockSettled by remember(progressProvider) {
+        derivedStateOf { progressProvider() >= 3.88f }
+    }
+    var dockRippleKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(dockSettled) {
+        if (dockSettled) dockRippleKey++
+    }
+
+    if (dockLatched && nearDock) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(railHeight),
+            contentAlignment = Alignment.Center,
+        ) {
+            TurniDock(
+                calendarSelected = true,
+                onCalendar = { onDockIconTapped("calendar") },
+                onStatistics = { onDockIconTapped("report") },
+                onEdit = { onDockIconTapped("edit") },
+                onModels = { onDockIconTapped("clock") },
+                entranceProgress = { evaluateCalendarStageLayers(progressProvider()).dockReveal },
+                rippleTriggerKey = dockRippleKey,
+                modifier = Modifier
+                    .requiredHeight(92.dp)
+                    .graphicsLayer {
+                        val baseScale = 0.72f
+                        scaleX = baseScale
+                        scaleY = baseScale
+                    },
+            )
         }
     }
 }

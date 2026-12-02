@@ -53,23 +53,23 @@ class DynamicOnboardingMotionTest {
             assertTrue("Tile $idx should start displaced", start.offsetXFraction != 0f || start.offsetYFraction != 0f)
             assertTrue(start.scale < 1f)
 
-            // Every tile must already be 100% locked by p = 0.88 (well before Chapter 1 Lavoro landing at 1.0)
-            val locked = evaluateTileFlyIn(idx, progress = 0.88f)
+            // Every tile must already be 100% locked by p = 0.68 (leaving clear pause 0.68..0.74 before Lavoro carousel)
+            val locked = evaluateTileFlyIn(idx, progress = 0.68f)
             assertEquals(0f, locked.offsetXFraction, 0.0001f)
             assertEquals(0f, locked.offsetYFraction, 0.0001f)
             assertEquals(0f, locked.rotationZ, 0.0001f)
             assertEquals(1f, locked.scale, 0.0001f)
             assertEquals(1f, locked.alpha, 0.0001f)
         }
-        // Slower, legible pacing: later row-1 tiles are still actively flying in around p = 0.50f
-        val midLaterTile = evaluateTileFlyIn(13, progress = 0.50f)
+        // Later row-1 tiles are actively flying in around p = 0.36f
+        val midLaterTile = evaluateTileFlyIn(13, progress = 0.36f)
         assertTrue(
-            "Late row-1 tile should still be moving at p=0.50 for breathable assembly",
+            "Late row-1 tile should still be moving at p=0.36",
             midLaterTile.offsetXFraction != 0f || midLaterTile.offsetYFraction != 0f,
         )
     }
 
-    @Test fun calendarStageLayersAreFullyCrispAtExactIntegerChapters() {
+    @Test fun calendarStageLayersHaveCleanPausesAndCrispChapterStates() {
         val ch0 = evaluateCalendarStageLayers(0f)
         assertEquals(1f, ch0.pinnedStageAlpha, 0.001f)
         assertEquals(0f, ch0.headerReveal, 0.001f)
@@ -79,6 +79,11 @@ class DynamicOnboardingMotionTest {
         assertEquals(0f, ch0.calloutLabelsAlpha, 0.001f)
         assertEquals(0f, ch0.paletteStripReveal, 0.001f)
         assertEquals(0f, ch0.dockReveal, 0.001f)
+
+        // Pause 1 (p = 0.70f): tiles settled while Lavoro carousel hasn't entered yet
+        val pause1 = evaluateCalendarStageLayers(0.70f)
+        assertEquals(1f, pause1.headerReveal, 0.001f)
+        assertEquals(0f, pause1.paletteStripReveal, 0.001f)
 
         // Exact Chapter 1 landing (Lavoro, p = 1.0f): calendar tiles + work focus + compact shift carousel revealed!
         val ch1 = evaluateCalendarStageLayers(1.0f)
@@ -93,6 +98,18 @@ class DynamicOnboardingMotionTest {
         assertEquals(0f, ch1.calloutLabelsAlpha, 0.001f)
         assertEquals(0f, ch1.dockReveal, 0.001f)
 
+        // Pause 2 (p = 1.28f): Lavoro carousel completely hidden before perimeter details begin flying in at 1.32f
+        val pause2 = evaluateCalendarStageLayers(1.28f)
+        assertEquals(0f, pause2.paletteStripReveal, 0.001f)
+        assertEquals(0f, pause2.overtimeBandReveal, 0.001f)
+
+        // Pause 3 (p = 1.77f): all 8 details landed BEFORE Stile micro-badges rise at 1.80f
+        val pause3 = evaluateCalendarStageLayers(1.77f)
+        assertEquals(1f, pause3.overtimeBandReveal, 0.001f)
+        assertEquals(1f, pause3.bellBadgeReveal, 0.001f)
+        assertEquals(1f, pause3.noteAndDotsReveal, 0.001f)
+        assertEquals(0f, pause3.calloutLabelsAlpha, 0.001f)
+
         // Exact Chapter 2 landing (Stile, p = 2.0f): every perimeter detail & spotlight micro-legend 100% revealed!
         val ch2 = evaluateCalendarStageLayers(2.0f)
         assertEquals(1f, ch2.pinnedStageAlpha, 0.001f)
@@ -103,9 +120,19 @@ class DynamicOnboardingMotionTest {
         assertEquals(0f, ch2.workChipFocus, 0.001f)
         assertEquals(0f, ch2.paletteStripReveal, 0.001f)
 
+        // Pause 4 (p = 2.32f): Stile micro-badges hidden cleanly BEFORE Ch3 dock glide starts at 2.38f
+        val pause4 = evaluateCalendarStageLayers(2.32f)
+        assertEquals(0f, pause4.calloutLabelsAlpha, 0.001f)
+        assertEquals(0f, pause4.practiceDockProgress, 0.001f)
+
         // Exact Chapter 3 landing (p = 3.0f): stage cleanly hidden for GesturePractice
         val ch3 = evaluateCalendarStageLayers(3.0f)
         assertEquals(0f, ch3.pinnedStageAlpha, 0.001f)
+
+        // Pause 5 (p = 3.58f): calendar finished rising back to stage BEFORE TurniDock begins at 3.62f
+        val pause5 = evaluateCalendarStageLayers(3.58f)
+        assertEquals(0f, pause5.practiceDockProgress, 0.001f)
+        assertEquals(0f, pause5.dockReveal, 0.001f)
 
         // Exact Chapter 4 landing (p = 4.0f): stage & real TurniDock 100% revealed
         val ch4 = evaluateCalendarStageLayers(4.0f)
@@ -510,9 +537,9 @@ class DynamicOnboardingMotionTest {
             assertTrue("Bottom hero tile $idx tilt should stay sleek", kotlin.math.abs(tf.rotationZ) <= 8f)
             assertTrue("Bottom hero tile $idx should be clearly visible at Ch0", tf.alpha >= 0.90f)
         }
-        // All 14 tiles finish locking by p = 0.88f before Chapter 1 (Lavoro)
+        // All 14 tiles finish locking by p = 0.68f leaving a clear pause before Chapter 1 (Lavoro)
         for (idx in 0 until 14) {
-            val locked = evaluateTileFlyIn(idx, progress = 0.88f)
+            val locked = evaluateTileFlyIn(idx, progress = 0.68f)
             assertEquals(0f, locked.offsetXFraction, 0.0001f)
             assertEquals(0f, locked.offsetYFraction, 0.0001f)
             assertEquals(1f, locked.alpha, 0.0001f)
@@ -520,16 +547,16 @@ class DynamicOnboardingMotionTest {
     }
 
     @Test fun stageDetailsFlyInFromAllPerimeterSidesAndWeldDynamicallyOnContact() {
-        // Hidden at Chapter 0 (p = 0f) AND Chapter 1 Lavoro (p = 1.0f), fully locked at Chapter 2..4 (p >= 1.94f)
+        // Hidden at Chapter 0 (0f), Chapter 1 Lavoro (1.0f), and gap (1.30f); fully locked by 1.76f..4.0f
         for (kind in StageDetailKind.entries) {
-            for (hiddenP in listOf(0f, 1.0f)) {
+            for (hiddenP in listOf(0f, 1.0f, 1.30f)) {
                 val atStart = evaluateStageDetailFlyIn(kind, progress = hiddenP)
                 assertEquals("$kind must start hidden at p=$hiddenP", 0f, atStart.alpha, 0.0001f)
                 assertEquals("$kind must start unwelded at p=$hiddenP", 0f, atStart.attachWeld, 0.0001f)
                 assertEquals("$kind must start with zero impactPulse at p=$hiddenP", 0f, atStart.impactPulse, 0.0001f)
             }
 
-            for (settledP in listOf(1.94f, 2.0f, 3.0f, 4.0f)) {
+            for (settledP in listOf(1.76f, 2.0f, 3.0f, 4.0f)) {
                 val done = evaluateStageDetailFlyIn(kind, progress = settledP)
                 assertEquals("$kind offsetX settled at p=$settledP", 0f, done.offsetXFraction, 0.0001f)
                 assertEquals("$kind offsetY settled at p=$settledP", 0f, done.offsetYFraction, 0.0001f)
@@ -541,16 +568,16 @@ class DynamicOnboardingMotionTest {
             }
         }
 
-        // Verify true 360-degree multi-directional origins across Lavoro (1.0) -> Stile (2.0)
-        val ovTr = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME_TRAVEL, progress = 1.28f)
-        val note = evaluateStageDetailFlyIn(StageDetailKind.NOTE, progress = 1.34f)
-        val tag = evaluateStageDetailFlyIn(StageDetailKind.TAG, progress = 1.44f)
+        // Verify true 360-degree multi-directional origins across the compact Lavoro -> Stile runway (1.32f..1.74f)
+        val ovTr = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME_TRAVEL, progress = 1.40f)
+        val note = evaluateStageDetailFlyIn(StageDetailKind.NOTE, progress = 1.43f)
+        val tag = evaluateStageDetailFlyIn(StageDetailKind.TAG, progress = 1.49f)
         val holidayRight = evaluateStageDetailFlyIn(StageDetailKind.HOLIDAY, progress = 1.54f, cellCol = 6)
         val holidayLeft = evaluateStageDetailFlyIn(StageDetailKind.HOLIDAY, progress = 1.54f, cellCol = 0)
-        val ov = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.38f)
-        val tr = evaluateStageDetailFlyIn(StageDetailKind.TRAVEL, progress = 1.50f)
-        val bell = evaluateStageDetailFlyIn(StageDetailKind.BELL, progress = 1.60f)
-        val dots = evaluateStageDetailFlyIn(StageDetailKind.EXTRA_DOTS, progress = 1.64f)
+        val ov = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.46f)
+        val tr = evaluateStageDetailFlyIn(StageDetailKind.TRAVEL, progress = 1.52f)
+        val bell = evaluateStageDetailFlyIn(StageDetailKind.BELL, progress = 1.56f)
+        val dots = evaluateStageDetailFlyIn(StageDetailKind.EXTRA_DOTS, progress = 1.58f)
 
         assertTrue("OVERTIME_TRAVEL sweeps from far-left underneath", ovTr.offsetXFraction < -0.5f && ovTr.offsetYFraction > 0.1f)
         assertTrue("NOTE flies from top-left", note.offsetXFraction < -0.3f && note.offsetYFraction < -0.3f)
@@ -562,10 +589,10 @@ class DynamicOnboardingMotionTest {
         assertTrue("BELL swoops from bottom-right", bell.offsetXFraction > 0.5f && bell.offsetYFraction > 0.3f)
         assertTrue("EXTRA_DOTS rises from bottom-right", dots.offsetXFraction > 0.3f && dots.offsetYFraction > 0.4f)
 
-        // Verify dynamic corner-welding morph: unwelded while airborne early, ramps smoothly ONLY at contact!
-        val ovEarlyFlight = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.34f)
-        val ovContact = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.58f)
-        val ovDocked = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.68f)
+        // Verify dynamic corner-welding morph on OVERTIME (1.38f..1.62f): unwelded early, morphs cleanly at contact!
+        val ovEarlyFlight = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.44f)
+        val ovContact = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.57f)
+        val ovDocked = evaluateStageDetailFlyIn(StageDetailKind.OVERTIME, progress = 1.64f)
         assertEquals("Shift tile stays rounded while +1h is still far away", 0f, ovEarlyFlight.attachWeld, 0.001f)
         assertTrue("Dynamic corner welding actively morphs at contact", ovContact.attachWeld in 0.10f..0.95f)
         assertTrue("Tactile impact pulse peaks during contact", ovContact.impactPulse > 0.10f)

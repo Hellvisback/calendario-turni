@@ -201,10 +201,11 @@ internal fun evaluateTileFlyIn(index: Int, progress: Float): TileFlyInTransform 
     val rowSign = if (row == 0) -1f else 1f
     val arcPhase = (safeIndex * 0.85f) - PI.toFloat() * 0.35f
 
-    // Phase 1: Chapter 0 (Inizio) -> Chapter 1 (Lavoro) fly-in assembly (slow, legible settle before p = 1.0!)
-    if (p < 1.5f) {
-        val startP = 0.03f + (row * 0.16f) + (col * 0.038f)
-        val endP = (startP + 0.44f).coerceAtMost(0.86f)
+    // Phase 1: Chapter 0 (Inizio) -> Chapter 1 (Lavoro) fly-in assembly
+    // Finishes cleanly at p = 0.66f leaving a clear breathing pause (0.66..0.74) before Lavoro!
+    if (p < 0.68f) {
+        val startP = 0.06f + (row * 0.13f) + (col * 0.028f)
+        val endP = (startP + 0.30f).coerceAtMost(0.66f)
         val assembled = smoothRange(p, startP, endP)
         val away = 1f - assembled
 
@@ -250,8 +251,8 @@ internal fun evaluateTileFlyIn(index: Int, progress: Float): TileFlyInTransform 
 
 /**
  * Every live TurniSync calendar detail annotation that flies dynamically in from OUTSIDE
- * all sides of the calendar during Chapter 1 (Lavoro) -> Chapter 2 (Stile) (`p: 1.12..1.92`),
- * matching the kinetic style of the shift tiles and welding dynamically onto its host shift/day on contact.
+ * all sides of the calendar during Chapter 1 (Lavoro) -> Chapter 2 (Stile) (`p: 1.32..1.74`)
+ * after a clean breathing pause following Lavoro carousel exit and before Stile micro-badges appear.
  */
 internal enum class StageDetailKind {
     OVERTIME_TRAVEL,
@@ -295,8 +296,8 @@ internal fun evaluateStageDetailFlyIn(
         StageDetailKind.OVERTIME_TRAVEL -> {
             // 9 o'clock (far-left sweeping gently up from underneath) -> welds "+1h | TR" onto row-0 shift without crossing shift text!
             // Scales originX by cellCol so even on Sunday-start (col=2) the pill launches cleanly outside the left rim.
-            startP = 1.12f
-            endP = 1.54f
+            startP = 1.32f
+            endP = 1.56f
             originX = -((cellCol ?: 1).toFloat() + 1.30f)
             originY = 0.34f
             arcX = 0f
@@ -306,8 +307,8 @@ internal fun evaluateStageDetailFlyIn(
         }
         StageDetailKind.NOTE -> {
             // 11 o'clock (top-left above card) -> docks Nota icon beside day number
-            startP = 1.18f
-            endP = 1.60f
+            startP = 1.35f
+            endP = 1.59f
             originX = -1.15f
             originY = -1.08f
             arcX = -0.24f
@@ -317,8 +318,8 @@ internal fun evaluateStageDetailFlyIn(
         }
         StageDetailKind.OVERTIME -> {
             // 8 o'clock (far-left / lower-left) -> welds "+1h" onto row-1 shift (stays strictly outside left on both Lun & Dom)
-            startP = 1.24f
-            endP = 1.66f
+            startP = 1.38f
+            endP = 1.62f
             originX = -((cellCol ?: 0).toFloat() + 1.95f)
             originY = 0.88f
             arcX = 0f
@@ -328,8 +329,8 @@ internal fun evaluateStageDetailFlyIn(
         }
         StageDetailKind.TAG -> {
             // 1-2 o'clock (upper-right perimeter) -> docks Etichetta icon beside day number cleanly
-            startP = 1.30f
-            endP = 1.72f
+            startP = 1.41f
+            endP = 1.65f
             originX = 1.85f
             originY = -0.72f
             arcX = 0.20f
@@ -339,8 +340,8 @@ internal fun evaluateStageDetailFlyIn(
         }
         StageDetailKind.TRAVEL -> {
             // 6-7 o'clock (bottom-left below card) -> welds "TR" onto row-1 shift
-            startP = 1.36f
-            endP = 1.78f
+            startP = 1.44f
+            endP = 1.68f
             originX = -0.45f
             originY = 1.32f
             arcX = -0.20f
@@ -350,8 +351,8 @@ internal fun evaluateStageDetailFlyIn(
         }
         StageDetailKind.HOLIDAY -> {
             // 2-3 o'clock (far-right / upper-right; mirrors to far-left on Sunday-start!) -> frames holiday day
-            startP = 1.42f
-            endP = 1.83f
+            startP = 1.46f
+            endP = 1.70f
             val mirrorLeft = cellCol != null && cellCol <= 2
             originX = if (mirrorLeft) -1.85f else 1.85f
             originY = -0.68f
@@ -362,8 +363,8 @@ internal fun evaluateStageDetailFlyIn(
         }
         StageDetailKind.BELL -> {
             // 4-5 o'clock (far-right / bottom-right) -> docks Reperibilità bell & chimes
-            startP = 1.46f
-            endP = 1.88f
+            startP = 1.48f
+            endP = 1.72f
             originX = 2.35f
             originY = 1.15f
             arcX = 0.26f
@@ -374,7 +375,7 @@ internal fun evaluateStageDetailFlyIn(
         StageDetailKind.EXTRA_DOTS -> {
             // 5-6 o'clock (bottom-center-right) -> docks "• •" multi-shift pill
             startP = 1.50f
-            endP = 1.92f
+            endP = 1.74f
             originX = 1.35f
             originY = 1.52f
             arcX = 0.22f
@@ -898,33 +899,30 @@ internal fun evaluateCalendarStageLayers(progress: Float): CalendarStageLayerSta
     val p = progress.coerceIn(0f, SCROLL_LAST_CHAPTER.toFloat())
 
     // Single-calendar dynamic continuity into Chapter 3:
-    // As user scrolls from Ch2 -> Ch3 (p: 2.28 -> 2.95), the pinned calendar glides smoothly down
-    // into Chapter 3's exact prestabilized slot while staying 100% solid (zero duplicate calendar!).
-    // Handoff to interactive Chapter 3 calendar executes only once pixel-aligned at p ≈ 2.985..3.015,
-    // and reverses cleanly on the way out to Chapter 4 (p: 3.05 -> 3.68).
-    val practiceDockProgress = smoothWindow(p, fadeInStart = 2.28f, peakStart = 2.95f, peakEnd = 3.05f, fadeOutEnd = 3.68f)
+    // Clear breathing pause (2.26..2.38) after Stile micro-badges hide, then clean glide into Ch3 (2.38..2.94),
+    // and clean glide back up ending at p = 3.54 BEFORE TurniDock begins at p = 3.62!
+    val practiceDockProgress = smoothWindow(p, fadeInStart = 2.38f, peakStart = 2.94f, peakEnd = 3.06f, fadeOutEnd = 3.54f)
     val practiceCalendarAlpha = smoothWindow(p, fadeInStart = 2.984f, peakStart = 2.996f, peakEnd = 3.004f, fadeOutEnd = 3.016f)
     val handoffHide = smoothWindow(p, fadeInStart = 2.988f, peakStart = 2.998f, peakEnd = 3.002f, fadeOutEnd = 3.012f)
     val stageVisible = 1f - handoffHide
     val scrimAlpha = 1f - smoothRange(practiceDockProgress, 0.36f, 0.80f)
 
-    // Header glides in cleanly from top during 0 -> 1, softens cleanly while docking into Chapter 3
-    val headerReveal = smoothRange(p, 0.24f, 0.84f) * (1f - smoothRange(practiceDockProgress, 0.04f, 0.54f))
-    // Weekend column shading sweeps in during 0 -> 1, locked at 1.0 from Chapter 1 onward
-    val weekendTintReveal = smoothRange(p, 0.14f, 0.74f)
+    // Header & weekend tint settle before p = 0.62, leaving clean pause (0.62..0.74) before Lavoro carousel!
+    val headerReveal = smoothRange(p, 0.16f, 0.62f) * (1f - smoothRange(practiceDockProgress, 0.04f, 0.54f))
+    val weekendTintReveal = smoothRange(p, 0.10f, 0.56f)
 
-    // Work chip & real shift carousel rail peak cleanly across Chapter 1 (Lavoro, 1.0 at p = 1.0!)
-    val workChipFocus = smoothWindow(p, fadeInStart = 0.62f, peakStart = 0.90f, peakEnd = 1.18f, fadeOutEnd = 1.42f)
-    val paletteStripReveal = smoothWindow(p, fadeInStart = 0.66f, peakStart = 0.94f, peakEnd = 1.18f, fadeOutEnd = 1.42f)
+    // Chapter 1 (Lavoro): rises after pause (0.74..0.90), stays calm across 0.90..1.12, hides by 1.24 (pause 1.24..1.32 before details!)
+    val workChipFocus = smoothWindow(p, fadeInStart = 0.74f, peakStart = 0.90f, peakEnd = 1.12f, fadeOutEnd = 1.24f)
+    val paletteStripReveal = smoothWindow(p, fadeInStart = 0.74f, peakStart = 0.90f, peakEnd = 1.12f, fadeOutEnd = 1.24f)
 
-    // Signature TurniSync details sweep in during Lavoro (1.0) -> Stile (2.0) and peak crisply at p = 2.0!
-    val overtimeBandReveal = smoothRange(p, 1.24f, 1.70f)
-    val bellBadgeReveal = smoothRange(p, 1.46f, 1.88f)
-    val noteAndDotsReveal = smoothRange(p, 1.50f, 1.92f)
-    val calloutLabelsAlpha = smoothWindow(p, fadeInStart = 1.62f, peakStart = 1.92f, peakEnd = 2.24f, fadeOutEnd = 2.48f)
+    // Chapter 2 (Stile): details fly in 1.32..1.74, pause 1.74..1.80, micro-badges rise 1.80..1.92 & hide by 2.26!
+    val overtimeBandReveal = smoothRange(p, 1.38f, 1.62f)
+    val bellBadgeReveal = smoothRange(p, 1.48f, 1.72f)
+    val noteAndDotsReveal = smoothRange(p, 1.50f, 1.74f)
+    val calloutLabelsAlpha = smoothWindow(p, fadeInStart = 1.80f, peakStart = 1.92f, peakEnd = 2.14f, fadeOutEnd = 2.26f)
 
-    // Real TurniDock liquid-metaball reveal across the approach into Chapter 4 (1.0 at p = 4.0!)
-    val dockReveal = smoothRange(p, 3.36f, 3.96f)
+    // Real TurniDock liquid-metaball reveal after return-glide settles + brief pause (3.62..3.92)!
+    val dockReveal = smoothRange(p, 3.62f, 3.92f)
 
     return CalendarStageLayerState(
         pinnedStageAlpha = stageVisible,

@@ -801,16 +801,17 @@ fun CloudBackupScreen(onDismiss:()->Unit,restoreOnly:Boolean=false,onRestored:()
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CloudButton(
                     label = "Annulla",
                     icon = "x",
                     onClick = { finish { preview = null } },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     secondary = true,
+                    singleLine = true,
                 )
                 CloudButton(
-                    label = "Conferma ripristino",
+                    label = "Conferma",
                     icon = "check",
                     onClick = {
                         finish {
@@ -832,7 +833,8 @@ fun CloudBackupScreen(onDismiss:()->Unit,restoreOnly:Boolean=false,onRestored:()
                             }
                         }
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    singleLine = true,
                 )
             }
         }
