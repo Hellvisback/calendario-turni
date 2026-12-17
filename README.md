@@ -21,17 +21,13 @@
 
 ---
 
-## Anteprima dell'interfaccia
+## Anteprima dell'interfaccia (`v1.8.0-beta.45`)
 
-| Calendario e Resoconto — Tema Scuro vs Tema Chiaro |
-| :---: |
-| ![Calendario e Resoconto TurniSync in tema scuro e chiaro](design/qa-beta23/calendario-e-statistiche.png) |
+| Calendario (Tema Scuro) | Calendario (Tema Chiaro) | Statistiche M3 Expressive | Onboarding Dinamico |
+| :---: | :---: | :---: | :---: |
+| <img src="design/qa-beta45/calendario-dark.png" width="210" alt="Calendario TurniSync in tema scuro" /> | <img src="design/qa-beta45/calendario-light.png" width="210" alt="Calendario TurniSync in tema chiaro" /> | <img src="design/qa-beta45/statistiche-dark.png" width="210" alt="Statistiche Material 3 Expressive" /> | <img src="design/qa-beta45/onboarding-dinamico.png" width="210" alt="Onboarding dinamico interattivo" /> |
 
-| Statistiche Material 3 Expressive | Reperibilità e Festività |
-| :---: | :---: |
-| ![Schermata Statistiche in tema scuro](design/qa-beta20/statistics-dark.png) | ![Schermata Reperibilità e Festività](design/qa-beta25/reperibilita-festivita.png) |
-
-*Nota: gli screenshot sopra provengono dalle sessioni QA precedenti; l'ultima release [`v1.8.0-beta.45`](https://github.com/Hellvisback/calendario-turni/releases/latest) aggiunge l'onboarding dinamico a scorrimento continuo, le 12 forme organiche delle statistiche, il calendario a parità visiva 1:1 e numerose rifiniture grafiche e prestazionali.*
+*Screenshot reali acquisiti su Android dalla release [`v1.8.0-beta.45`](https://github.com/Hellvisback/calendario-turni/releases/latest) con dati dimostrativi.*
 
 ---
 
