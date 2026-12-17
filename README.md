@@ -17,6 +17,7 @@
 > - **100% offline-first:** nessun account obbligatorio, zero abbonamenti server, zero pubblicità, nessuna API key richiesta.
 > - **Onboarding dinamico interattivo:** al primo avvio ti guida passo-passo tra stile, creazione turni e prova diretta sulla griglia reale.
 > - **Nota su Google Drive / Calendar:** l'accesso OAuth per la sincronizzazione Google è ancora in test chiuso privato; tutte le funzioni dell'app, l'esportazione PDF, l'importazione assistita AI e i backup JSON locali funzionano immediatamente senza login.
+> - **Nota su nome e logo:** sia il nome provvisorio *TurniSync* sia l'icona attuale sono gli elementi meno definiti del progetto, lasciati per ultimi prima dell'eventuale lancio sullo store.
 
 ---
 
