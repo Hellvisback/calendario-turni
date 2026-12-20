@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         if (!dateStr.isNullOrBlank()) {
             try {
                 val parsed = LocalDate.parse(dateStr)
+                WidgetUpdateManager.openCalendarRequest = 0
                 ShiftRepository.selectedDateFromWidget = parsed
             } catch (_: Exception) {}
         } else if (intent?.getBooleanExtra(WidgetUpdateManager.EXTRA_OPEN_CALENDAR, false) == true) {

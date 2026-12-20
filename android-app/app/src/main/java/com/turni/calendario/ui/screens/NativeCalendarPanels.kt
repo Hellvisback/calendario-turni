@@ -764,16 +764,23 @@ internal fun NativeDayCard(date: LocalDate, onClose: () -> Unit, onSelectShift: 
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
                                                     SiteIcon("bell", null, Modifier.size(16.dp), tint = panelOncallInk)
-                                                    Text(
-                                                        "Reperibile · Nessuna chiamata",
-                                                        color = TextPrimary,
-                                                        fontSize = 12.sp,
-                                                        lineHeight = 16.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        modifier = Modifier.weight(1f),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(
+                                                            "Reperibile",
+                                                            color = TextPrimary,
+                                                            fontSize = 12.sp,
+                                                            lineHeight = 15.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                        )
+                                                        Text(
+                                                            "Nessuna chiamata",
+                                                            color = TextSecondary,
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 14.sp,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
                                                     Box(
                                                         Modifier
                                                             .clip(RoundedCornerShape(9.dp))

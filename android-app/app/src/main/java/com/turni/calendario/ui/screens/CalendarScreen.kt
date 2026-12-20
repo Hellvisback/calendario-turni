@@ -117,6 +117,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
             selectedDate=null
             workMenu=false
             if(editing)closeEditor()
+            com.turni.calendario.widget.WidgetUpdateManager.openCalendarRequest=0
         }
     }
     LaunchedEffect(editing,active){onEditModeActiveChanged(active&&editing)}
