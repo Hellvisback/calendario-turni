@@ -111,6 +111,14 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
     var dragging by remember{mutableStateOf(false)}
     val density=LocalDensity.current.density
     LaunchedEffect(editRequest){if(editRequest>0){if(!editing){editSession+=1L;paintRequest=null};editing=true;selectedDate=null}}
+    fun closeEditor(){editing=false;paintRequest=null;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null}
+    LaunchedEffect(com.turni.calendario.widget.WidgetUpdateManager.openCalendarRequest){
+        if(com.turni.calendario.widget.WidgetUpdateManager.openCalendarRequest>0){
+            selectedDate=null
+            workMenu=false
+            if(editing)closeEditor()
+        }
+    }
     LaunchedEffect(editing,active){onEditModeActiveChanged(active&&editing)}
     LaunchedEffect(active){if(!active){selectedDate=null;workMenu=false;anchor=null;rangeEnd=null;rangeGesture=null;eraseAnchor=null;bellAnchor=null}}
     DisposableEffect(Unit){onDispose{onEditModeActiveChanged(false)}}
@@ -142,7 +150,6 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
             lastBrushProfileId = currentProfileId
         }
     }
-    fun closeEditor(){editing=false;paintRequest=null;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null}
     BackHandler(active&&(editing||selectedDate!=null||workMenu)){when{workMenu->{workMenu=false;lastWorkMenuDismissMs=SystemClock.uptimeMillis()};selectedDate!=null->selectedDate=null;eraseAnchor!=null->{eraseAnchor=null;feedback=null};bellAnchor!=null->{bellAnchor=null;feedback=null};rangeGesture!=null->{rangeGesture=null;anchor=null;rangeEnd=null;feedback=null};else->closeEditor()}}
     fun changeMonth(direction:Int){
         motion?.cancel()
@@ -368,7 +375,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
         }
         AnimatedVisibility(selectedDate!=null&&!editing&&selectShift==null&&eraseDate==null,enter=slideInVertically(spring(.9f,340f)){(56*density).roundToInt()}+fadeIn(),
             exit=slideOutVertically(spring(1f,440f)){(56*density).roundToInt()}+fadeOut(),
-            modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(horizontal=17.dp).keyboardAwarePanelClearance(96.dp)) {
+            modifier=Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=17.dp).keyboardAwarePanelClearance(96.dp)) {
             NativeDayCard(lastDate,onClose={selectedDate=null},onSelectShift={addSecondary=it;selectShift=lastDate},
                 onFeedback={feedback=it},onDateChange={lastDate=it;selectedDate=it;if(YearMonth.from(it)!=month)monthKey=YearMonth.from(it).toString()})
         }

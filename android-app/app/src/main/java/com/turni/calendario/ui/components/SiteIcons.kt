@@ -86,7 +86,8 @@ private val sitePaths = mapOf(
     "scan-text" to listOf("M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3", "M7 8h10", "M7 12h10", "M7 16h6"),
     "copy" to listOf("M9 9h12v12H9Z", "M5 15H3V3h12v2"),
     "download" to listOf("M12 3v12m-5-5 5 5 5-5", "M5 17v4h14v-4"),
-    "upload" to listOf("M12 17V5m-5 5 5-5 5 5", "M5 17v4h14v-4")
+    "upload" to listOf("M12 17V5m-5 5 5-5 5 5", "M5 17v4h14v-4"),
+    "phone-call" to listOf("M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92Z", "M14.05 2a9 9 0 0 1 8 7.94", "M14.05 6A5 5 0 0 1 18 10")
 )
 private fun canonicalSiteIcon(name:String)=when(name){
     "calendar-days","date-range","period"->"calendar"
@@ -112,6 +113,7 @@ private fun canonicalSiteIcon(name:String)=when(name){
     "computer"->"laptop"
     "colorize"->"palette"
     "undo-2","reset"->"undo"
+    "phone","call","callout"->"phone-call"
     else->name
 }
 private data class SitePartTransform(

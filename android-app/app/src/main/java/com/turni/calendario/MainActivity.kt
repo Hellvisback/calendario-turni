@@ -34,8 +34,10 @@ class MainActivity : ComponentActivity() {
 
         // LocalDatabaseStore coalesces durable saves, widget refreshes and alarm scheduling off main.
 
-        // Gestione eventuale apertura da click su giorno del widget
-        handleWidgetDeepLink(intent)
+        // Gestione eventuale apertura da click su widget (solo al primo avvio, non su rotazione)
+        if (savedInstanceState == null) {
+            handleWidgetDeepLink(intent)
+        }
 
         if (ShiftRepository.appPreferences.autoBackupDaily) {
             lifecycleScope.launch(Dispatchers.IO) {
@@ -68,6 +70,9 @@ class MainActivity : ComponentActivity() {
                 val parsed = LocalDate.parse(dateStr)
                 ShiftRepository.selectedDateFromWidget = parsed
             } catch (_: Exception) {}
+        } else if (intent?.getBooleanExtra(WidgetUpdateManager.EXTRA_OPEN_CALENDAR, false) == true) {
+            ShiftRepository.selectedDateFromWidget = null
+            WidgetUpdateManager.openCalendarRequest += 1
         }
     }
 }

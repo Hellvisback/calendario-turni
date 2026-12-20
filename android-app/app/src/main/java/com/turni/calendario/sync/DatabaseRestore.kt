@@ -97,8 +97,37 @@ object DatabaseRestore {
             date = LocalDate.parse(o.getString("date")), overtimeHours = o.optDouble("overtimeHours", 0.0).toFloat(),
             isTrasferta = o.optBoolean("isTrasferta"), isOnCallManual = o.tristate("isOnCallManual"),
             hideExShift = o.optBoolean("hideExShift"), rotationCleared = o.optBoolean("rotationCleared"),
-            notes = o.optString("notes"), actualEndTime = o.optional("actualEndTime"), tagIds = if(o.has("tagIds"))o.getJSONArray("tagIds").strings()else emptyList()
+            notes = o.optString("notes"), actualEndTime = o.optional("actualEndTime"), tagIds = if(o.has("tagIds"))o.getJSONArray("tagIds").strings()else emptyList(),
+            onCallCallouts = o.optJSONArray("onCallCallouts")?.let { arr ->
+                (0 until arr.length()).map { idx ->
+                    val c = arr.getJSONObject(idx)
+                    val rawOvertime = if (!c.has("overtimeHours") || c.isNull("overtimeHours")) {
+                        0.0
+                    } else {
+                        val value = c.get("overtimeHours")
+                        when (value) {
+                            is Number -> value.toDouble()
+                            is String -> value.toDoubleOrNull()
+                                ?: throw IllegalArgumentException("Chiamata di reperibilità non valida")
+                            else -> throw IllegalArgumentException("Chiamata di reperibilità non valida")
+                        }
+                    }
+                    OnCallCallout(
+                        id = c.optString("id", ""),
+                        callTime = c.optional("callTime"),
+                        startTime = c.optional("startTime"),
+                        endTime = c.optional("endTime"),
+                        overtimeHours = rawOvertime.toFloat(),
+                        notes = c.optString("notes", "")
+                    )
+                }
+            } ?: emptyList()
         )
+        fun validateCallouts(extra: DayExtraInfo) {
+            require(extra.onCallCallouts.all {
+                it.id.isNotBlank() && it.overtimeHours.isFinite() && it.overtimeHours in 0f..24f
+            }) { "Chiamata di reperibilità non valida" }
+        }
         val extras = root.items("dayExtraInfo", previous.extras.values.toList(), ::parseExtra)
         validateReferences(definitions, profiles, shifts, rotations)
         require(shifts.all {
@@ -112,6 +141,7 @@ object DatabaseRestore {
                 it.endPermissionHours.isFinite() && it.endPermissionHours >= 0f
         }) { "Ore di permesso non valide" }
         require(extras.all { it.overtimeHours.isFinite() && it.overtimeHours >= 0f }) { "Straordinario non valido" }
+        extras.forEach(::validateCallouts)
         val pref = root.optJSONObject("appPreferences")
         val preferences = if (pref == null) previous.preferences else AppPreferences(
             pref.optBoolean("showExShifts", true), pref.optBoolean("weekStartMonday", true),
@@ -146,6 +176,7 @@ object DatabaseRestore {
                 (0 until arr.length()).map { parseExtra(arr.getJSONObject(it)) }.associateBy { it.date }
             }.filterValues { it.isNotEmpty() }
         } ?: if (extraByDate.isNotEmpty()) mapOf(activeWork to extraByDate) else emptyMap()
+        extrasByProfile.values.forEach { map -> map.values.forEach(::validateCallouts) }
         val onCallByProfile = (if (version >= 6) root.optJSONObject("reperibilitaByProfile") else null)?.let { obj ->
             obj.keys().asSequence().associateWith { pId -> parseOnCall(obj.getJSONObject(pId), onCall) }
         } ?: if (onCall != ReperibilitaConfig()) mapOf(activeWork to onCall) else emptyMap()

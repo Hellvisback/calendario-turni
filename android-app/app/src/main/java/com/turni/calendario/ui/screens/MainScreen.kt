@@ -49,6 +49,14 @@ fun MainScreen() {
     LaunchedEffect(com.turni.calendario.repository.ShiftRepository.selectedDateFromWidget) {
         if(com.turni.calendario.repository.ShiftRepository.selectedDateFromWidget!=null){route="calendar";subScreen=false}
     }
+    LaunchedEffect(com.turni.calendario.widget.WidgetUpdateManager.openCalendarRequest) {
+        if (com.turni.calendario.widget.WidgetUpdateManager.openCalendarRequest > 0) {
+            route = "calendar"
+            subScreen = false
+            editMode.value = false
+            editRequest.value = 0
+        }
+    }
     BackHandler(route != "calendar" && !subScreen) { route = "calendar" }
     Box(Modifier.fillMaxSize().background(ObsidianBackground)) {
         AnimatedContent(if(route=="calendar"||route=="report")"primary" else route, transitionSpec = {

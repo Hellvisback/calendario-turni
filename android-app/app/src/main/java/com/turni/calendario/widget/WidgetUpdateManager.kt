@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.turni.calendario.MainActivity
 import com.turni.calendario.model.ShiftDefinition
@@ -67,9 +70,11 @@ internal fun widgetOvertimeLabel(hours: Float): String {
 
 object WidgetUpdateManager {
     const val EXTRA_SELECTED_DATE = "EXTRA_SELECTED_DATE"
+    const val EXTRA_OPEN_CALENDAR = "EXTRA_OPEN_CALENDAR"
     const val ACTION_NAV_NEXT = "com.turni.calendario.widget.ACTION_NAV_NEXT"
     const val ACTION_NAV_PREV = "com.turni.calendario.widget.ACTION_NAV_PREV"
     const val ACTION_NAV_RESET = "com.turni.calendario.widget.ACTION_NAV_RESET"
+    var openCalendarRequest by mutableStateOf(0)
     private val executor = Executors.newSingleThreadExecutor { task -> Thread(task, "TurniSyncWidgets") }
 
     fun getDaySummary(
@@ -106,6 +111,21 @@ object WidgetUpdateManager {
         }
         return PendingIntent.getActivity(context, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    fun createOpenCalendarPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("turnisync://widget/calendar/$appWidgetId")
+            putExtra(EXTRA_OPEN_CALENDAR, true)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            context,
+            appWidgetId + 50_000,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     fun createNavPendingIntent(context: Context, appWidgetId: Int, action: String, targetClass: Class<*>): PendingIntent {

@@ -146,6 +146,38 @@ data class AssignedShift(
 )
 
 /**
+ * Single on-call intervention / callout recorded on a specific date.
+ */
+data class OnCallCallout(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val callTime: String? = null,      // Optional "HH:mm" (time call was received)
+    val startTime: String? = null,     // Optional "HH:mm" (intervention start)
+    val endTime: String? = null,       // Optional "HH:mm" (intervention end)
+    val overtimeHours: Float = 0f,     // Overtime hours (may be 0f when called with no overtime)
+    val notes: String = ""             // Optional note (max 300 chars)
+)
+
+/**
+ * Computes callout duration in hours from optional "HH:mm" start/end strings.
+ * Handles midnight rollover (e.g. 23:00 -> 01:30 = 2.5f). Returns null if invalid, equal, or > 16h.
+ */
+fun calculateCalloutDurationHours(startTime: String?, endTime: String?): Float? {
+    val startStr = startTime?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val endStr = endTime?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return try {
+        val start = LocalTime.parse(startStr)
+        val end = LocalTime.parse(endStr)
+        if (start == end) return null
+        val startMin = start.toSecondOfDay() / 60L
+        val endMin = end.toSecondOfDay() / 60L
+        val minutes = Math.floorMod(endMin - startMin, 1440L)
+        if (minutes in 1..960) minutes / 60f else null
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
  * Informazioni extra per singola giornata (ore straordinario, trasferta, reperibilità, note).
  */
 data class DayExtraInfo(
@@ -157,7 +189,8 @@ data class DayExtraInfo(
     val rotationCleared: Boolean = false,
     val notes: String = "",
     val actualEndTime: String? = null,
-    val tagIds: List<String> = emptyList()
+    val tagIds: List<String> = emptyList(),
+    val onCallCallouts: List<OnCallCallout> = emptyList()
 )
 
 /**

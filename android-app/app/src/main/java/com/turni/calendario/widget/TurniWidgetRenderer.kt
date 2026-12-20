@@ -193,9 +193,16 @@ internal object TurniWidgetRenderer {
         views.setInt(R.id.widget_next, "setColorFilter", palette.brandInk)
         views.setViewVisibility(R.id.widget_previous, if (kind == WidgetKind.TODAY) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.widget_next, if (kind == WidgetKind.TODAY) View.GONE else View.VISIBLE)
+        val openCalendarIntent = WidgetUpdateManager.createOpenCalendarPendingIntent(context, id)
+        views.setOnClickPendingIntent(R.id.widget_root, openCalendarIntent)
+        views.setOnClickPendingIntent(R.id.widget_weekdays, openCalendarIntent)
         views.setOnClickPendingIntent(R.id.widget_previous, WidgetUpdateManager.createNavPendingIntent(context, id, WidgetUpdateManager.ACTION_NAV_PREV, kind.provider))
         views.setOnClickPendingIntent(R.id.widget_next, WidgetUpdateManager.createNavPendingIntent(context, id, WidgetUpdateManager.ACTION_NAV_NEXT, kind.provider))
-        views.setOnClickPendingIntent(R.id.widget_title, WidgetUpdateManager.createNavPendingIntent(context, id, WidgetUpdateManager.ACTION_NAV_RESET, kind.provider))
+        views.setOnClickPendingIntent(
+            R.id.widget_title,
+            if (kind == WidgetKind.TODAY) openCalendarIntent
+            else WidgetUpdateManager.createNavPendingIntent(context, id, WidgetUpdateManager.ACTION_NAV_RESET, kind.provider)
+        )
         views.setOnClickPendingIntent(R.id.widget_profile, WidgetUpdateManager.createWorkProfilePendingIntent(context, id))
         views.removeAllViews(R.id.widget_rows)
         val navigationHeight=if(kind==WidgetKind.PANORAMA)28f else 22f

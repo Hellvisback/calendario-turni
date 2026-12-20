@@ -1439,6 +1439,44 @@ object ShiftRepository {
         notifyDataChanged()
     }
 
+    fun getOnCallCallouts(date: LocalDate, profileId: String = activeWorkProfileId): List<OnCallCallout> =
+        dayExtraInfoReadOnly(profileId)[date]?.onCallCallouts ?: emptyList()
+
+    fun saveOnCallCallout(date: LocalDate, callout: OnCallCallout, profileId: String = activeWorkProfileId) {
+        val sanitized = callout.copy(
+            id = callout.id.trim().ifBlank { UUID.randomUUID().toString() },
+            callTime = callout.callTime?.trim()?.ifBlank { null },
+            startTime = callout.startTime?.trim()?.ifBlank { null },
+            endTime = callout.endTime?.trim()?.ifBlank { null },
+            overtimeHours = if (callout.overtimeHours.isFinite()) callout.overtimeHours.coerceIn(0f, 24f) else 0f,
+            notes = callout.notes.trim().take(300)
+        )
+        saveSnapshot()
+        val current = getDayExtraInfo(date, profileId)
+        val existingIdx = current.onCallCallouts.indexOfFirst { it.id == sanitized.id }
+        val updatedCallouts = if (existingIdx >= 0) {
+            current.onCallCallouts.toMutableList().apply { set(existingIdx, sanitized) }
+        } else {
+            current.onCallCallouts + sanitized
+        }
+        val markOnCallManual = if (!isOnCall(date, profileId)) true else current.isOnCallManual
+        dayExtraInfoMapFor(profileId)[date] = current.copy(
+            onCallCallouts = updatedCallouts,
+            isOnCallManual = markOnCallManual
+        )
+        notifyDataChanged()
+    }
+
+    fun removeOnCallCallout(date: LocalDate, calloutId: String, profileId: String = activeWorkProfileId) {
+        val current = getDayExtraInfo(date, profileId)
+        if (current.onCallCallouts.none { it.id == calloutId }) return
+        saveSnapshot()
+        dayExtraInfoMapFor(profileId)[date] = current.copy(
+            onCallCallouts = current.onCallCallouts.filterNot { it.id == calloutId }
+        )
+        notifyDataChanged()
+    }
+
     // Gestione Reperibilità Software Intelligente
     fun isDateInAnnualRange(date: LocalDate, startM: Int, startD: Int, endM: Int, endD: Int): Boolean {
         val md = date.monthValue * 100 + date.dayOfMonth
@@ -1527,6 +1565,8 @@ object ShiftRepository {
         var ferie = 0
         var trasferte = 0
         var reperibilitaCount = 0
+        var onCallCalloutsSum = 0
+        var onCallOvertimeSum = 0f
         val counts = mutableMapOf<String, Int>()
 
         val statisticsModels=shiftDefinitions.associateBy { it.id }
@@ -1539,14 +1579,30 @@ object ShiftRepository {
             val overtime = if (dayShifts.any { it.isOvertime || it.overtimeHours > 0f || it.actualEndTime != null }) {
                 shiftOvertime
             } else extra?.overtimeHours ?: 0f
-            totalOvertimeSum += overtime
+            val dayCallouts = if (dayExtraInfoByProfile.isNotEmpty()) {
+                dayExtraInfoByProfile.values.flatMap { it[curr]?.onCallCallouts.orEmpty() }
+            } else {
+                dayExtraInfoReadOnly()[curr]?.onCallCallouts.orEmpty()
+            }
+            onCallCalloutsSum += dayCallouts.size
+            val dayCalloutOvertime = dayCallouts.sumOf {
+                (if (it.overtimeHours.isFinite()) it.overtimeHours.coerceAtLeast(0f) else 0f).toDouble()
+            }.toFloat()
+            onCallOvertimeSum += dayCalloutOvertime
+            val totalDayOvertime = overtime + dayCalloutOvertime
+            totalOvertimeSum += totalDayOvertime
             val shiftTrasferte = dayShifts.count { it.isTrasferta }
             if (shiftTrasferte > 0) {
                 trasferte += shiftTrasferte
             } else if (extra?.isTrasferta == true) {
                 trasferte++
             }
-            if (isOnCall(curr)) {
+            val isAnyProfileOnCall = if (workProfiles.isNotEmpty()) {
+                workProfiles.any { isOnCall(curr, it.id) }
+            } else {
+                isOnCall(curr)
+            }
+            if (isAnyProfileOnCall) {
                 reperibilitaCount++
             }
             var workedToday = false
@@ -1574,9 +1630,9 @@ object ShiftRepository {
                 }
             }
 
-            if (workedToday || overtime > 0f) {
+            if (workedToday || totalDayOvertime > 0f) {
                 daysWithWork++
-                hoursSum += overtime
+                hoursSum += totalDayOvertime
             }
 
             curr = curr.plusDays(1)
@@ -1593,7 +1649,9 @@ object ShiftRepository {
             countTrasferte = trasferte,
             countReperibilita = reperibilitaCount,
             shiftCounts = counts,
-            totalPermissionHours = totalPermissionSum
+            totalPermissionHours = totalPermissionSum,
+            countOnCallCallouts = onCallCalloutsSum,
+            onCallOvertimeHours = onCallOvertimeSum
         )
     }
 
@@ -1613,6 +1671,8 @@ data class ComprehensiveReportStats(
     val countTrasferte: Int,
     val countReperibilita: Int,
     val shiftCounts: Map<String, Int>,
-    val totalPermissionHours: Float = 0f
+    val totalPermissionHours: Float = 0f,
+    val countOnCallCallouts: Int = 0,
+    val onCallOvertimeHours: Float = 0f
 )
 

@@ -131,6 +131,18 @@ object GoogleDriveBackupHelper {
             put("tagIds", JSONArray(extra.tagIds))
             put("actualEndTime", extra.actualEndTime ?: "")
             put("isOnCallManual", extra.isOnCallManual ?: JSONObject.NULL)
+            put("onCallCallouts", JSONArray().apply {
+                extra.onCallCallouts.forEach { callout ->
+                    put(JSONObject().apply {
+                        put("id", callout.id)
+                        put("callTime", callout.callTime ?: "")
+                        put("startTime", callout.startTime ?: "")
+                        put("endTime", callout.endTime ?: "")
+                        put("overtimeHours", callout.overtimeHours.toDouble())
+                        put("notes", callout.notes)
+                    })
+                }
+            })
         }
 
         // 4. Extra Info per Giorno (straordinari, trasferte, note)

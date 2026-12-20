@@ -131,4 +131,27 @@ class WidgetVisualPolicyTest {
             assertTrue("Non-RemoteView tag(s) in ${file.name}: $unsupported", unsupported.isEmpty())
         }
     }
+
+    @Test fun primaryWidgetLayoutsExposeRootAndWeekdaysIds() {
+        val candidates = listOf(
+            java.io.File("app/src/main/res/layout"),
+            java.io.File("src/main/res/layout"),
+            java.io.File("android-app/app/src/main/res/layout")
+        )
+        val layoutDir = candidates.firstOrNull { it.isDirectory }
+            ?: error("Widget layout directory not found from ${java.io.File(".").absolutePath}")
+        val layouts = listOf(
+            "widget_today_tomorrow.xml",
+            "widget_week_row.xml",
+            "widget_weeks_panorama.xml",
+            "widget_month_grid.xml"
+        )
+        layouts.forEach { name ->
+            val file = java.io.File(layoutDir, name)
+            assertTrue("Missing widget layout: $name", file.isFile)
+            val xml = file.readText()
+            assertTrue("Missing @+id/widget_root in $name", xml.contains("android:id=\"@+id/widget_root\""))
+            assertTrue("Missing @+id/widget_weekdays in $name", xml.contains("android:id=\"@+id/widget_weekdays\""))
+        }
+    }
 }

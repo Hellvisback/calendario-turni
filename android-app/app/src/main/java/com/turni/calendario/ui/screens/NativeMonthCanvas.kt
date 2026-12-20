@@ -54,7 +54,8 @@ internal fun calendarAnnotationIcon(hasNotes:Boolean,hasTags:Boolean):String? = 
 }
 
 private data class PaintedDay(val info:CalendarDayInfo,val shifts:List<Pair<AssignedShift,ShiftDefinition>>,
-    val preview:Boolean,val onCall:Boolean,val original:String?,val holidayName:String?,val hasNotes:Boolean,val hasTags:Boolean)
+    val preview:Boolean,val onCall:Boolean,val original:String?,val holidayName:String?,val hasNotes:Boolean,val hasTags:Boolean,
+    val onCallCalloutCount:Int=0,val onCallOvertimeHours:Float=0f)
 private data class CalendarExtraState(val overtime: Float, val permission: Float, val travel: Boolean)
 private data class ExtraWeights(val overtime: Float, val permission: Float, val travel: Float) {
     val max: Float get() = maxOf(overtime, permission, travel)
@@ -385,7 +386,9 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
             ShiftRepository.isOnCall(day.date)
         }
         val holidayName=if(previewData!=null)previewData.holidays[day.date] else ShiftRepository.isHoliday(day.date)?.name
-        PaintedDay(day,shifts,previewId!=null,onCall,original,holidayName,calendarHasNotes(extra.notes,actual),extra.tagIds.isNotEmpty())
+        val callouts=extra.onCallCallouts
+        val calloutOvertime=callouts.fold(0f){acc,c->if(c.overtimeHours.isFinite()&&c.overtimeHours>0f)acc+c.overtimeHours else acc}
+        PaintedDay(day,shifts,previewId!=null,onCall,original,holidayName,calendarHasNotes(extra.notes,actual),extra.tagIds.isNotEmpty(),callouts.size,calloutOvertime)
     }}}
     val settledEditProgress=rememberUpdatedState(if(editing)1f else 0f)
     // Offscreen pages keep settled geometry; read state strictly inside draw/graphicsLayer phases (zero 60fps recompositions).
@@ -792,15 +795,20 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     val numColor=(if(number==1)onBrand else readableIndicator(cellFill,brandInk)).copy(alpha=pillReveal)
                     label(digits,markerX,markerY,7.4f*fit,numColor,true,maxWidth=cycleLayout.widthDp-2.6f,optical=true)
                 }
-                val bellAlpha=bellWeight
+                val hasCallouts=item.onCallCalloutCount>0
+                val bellAlpha=if(hasCallouts)maxOf(bellWeight,1f) else bellWeight
                 if(bellAlpha>0){
                     val bellSize=dp(bellLayout.sizeDp)
                     val bellOffsetX=dp(calendarDateRowSideIconOffsetDp(cellWidth/px,bellLayout.sizeDp,bellLayout.offsetFromCenterXDp))
                     val bx=center+bellOffsetX
                     val by=y+dp(bellLayout.centerYDp)
-                    val needsBellBacking=contrastRatio(annotationBackdrop,amber)<3.0f
+                    val needsBellBacking=hasCallouts||contrastRatio(annotationBackdrop,amber)<3.0f
                     if(needsBellBacking){
-                        drawCircle(Color(palette.onCall.fill).copy(alpha=0.90f*bellAlpha),bellSize*0.72f,Offset(bx,by))
+                        val backingRadius=if(hasCallouts)bellSize*0.78f else bellSize*0.72f
+                        drawCircle(Color(palette.onCall.fill).copy(alpha=(if(hasCallouts)0.96f else 0.90f)*bellAlpha),backingRadius,Offset(bx,by))
+                        if(hasCallouts){
+                            drawCircle(Color(palette.onCall.ink).copy(alpha=0.7f*bellAlpha),backingRadius,Offset(bx,by),style=Stroke(dp(0.85f)))
+                        }
                     }
                     val color=if(needsBellBacking){
                         Color(palette.onCall.ink).copy(alpha=bellAlpha)
@@ -810,6 +818,10 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     val scale=bellSize/24f
                     drawContext.canvas.save();drawContext.canvas.translate(bx-bellSize/2,by-bellSize/2);drawContext.canvas.scale(scale,scale)
                     drawPath(bellOutline,color,style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round));drawContext.canvas.restore()
+                    if(hasCallouts){
+                        val dotColor=if(item.onCallOvertimeHours>0f)Color(palette.overtime.ink) else Color(palette.onCall.ink)
+                        drawCircle(dotColor.copy(alpha=bellAlpha),dp(2.0f),Offset(bx+bellSize*0.46f,by-bellSize*0.46f))
+                    }
                 }
                 val noteChanged=previousNotes.contains(date)!=hasAnnotation
                 val noteAlpha=if(noteChanged){if(hasAnnotation)noteProgress.value else 1f-noteProgress.value}else if(hasAnnotation)1f else 0f
@@ -978,6 +990,19 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                         cursor+=chipHeight+dp(layout.gap)+footerSpace;shown++
                     }
                 }
+                if(item.shifts.isEmpty()&&item.onCallCalloutCount>0&&!item.preview){
+                    val chipH=dp(18f)
+                    if(cursor+chipH<=assignmentBottom){
+                        val left=x+dp(4f)
+                        val width=cellWidth-dp(8f)
+                        val chipFill=Color(palette.onCall.fill)
+                        val chipInk=readableInk(chipFill,Color(palette.onCall.ink))
+                        val chipLabel=if(item.onCallOvertimeHours>0f)"REP ${calendarOvertimeLabel(item.onCallOvertimeHours)}" else "CHIAM."
+                        drawRoundRect(chipFill,Offset(left,cursor),Size(width,chipH),CornerRadius(dp(5f)))
+                        label(chipLabel,center,cursor+chipH/2f,8.5f,chipInk,true,maxWidth=width/px-6f,maxHeight=14f)
+                        cursor+=chipH+dp(layout.gap)
+                    }
+                }
                 if(item.original!=null&&cursor+dp(12f)<assignmentBottom-dp(7f)){label("ex ${item.original}",center,cursor+dp(6f),9f,readableInk(cellFill,muted));cursor+=dp(13f)}
                 if(item.shifts.size>shown) {
                     val hidden=item.shifts.drop(shown)
@@ -1020,7 +1045,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
             data.chunked(7).forEach{week->Row(Modifier.weight(1f).fillMaxWidth()){
                 week.forEach{day->Box(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants=true){
                     role=Role.Button;this.text=AnnotatedString(day.info.date.dayOfMonth.toString());selected=selection==day.info.date||anchor==day.info.date
-                    contentDescription=buildString{append(day.info.date.toString());if(day.info.date in restDates)append(", riposo minimo non rispettato");if(day.info.date in consecutiveAlertDates)append(", turni consecutivi superati");day.holidayName?.let{append(", festività: $it")};if(day.onCall)append(", reperibilità");if(day.hasNotes)append(", note presenti");if(day.hasTags)append(", etichette presenti");day.shifts.forEach{(shift,def)->append(", ");append(calendarShiftAccessibility(def.name,def.timeRangeFormatted,shift.overtimeHours,shift.isTrasferta,shift.permissionHours))};if(day.preview)append(", anteprima");if(editing&&mode==CalendarEditMode.RANGE&&day.info.date==anchor)append(", inizio periodo: scegli un giorno precedente o successivo");if(editing&&mode==CalendarEditMode.ROTATION)rotationCycleNumber(anchor,day.info.date,rotation?.daySequence?.size?:0)?.let{append(", inizio ciclo $it")}}
+                    contentDescription=buildString{append(day.info.date.toString());if(day.info.date in restDates)append(", riposo minimo non rispettato");if(day.info.date in consecutiveAlertDates)append(", turni consecutivi superati");day.holidayName?.let{append(", festività: $it")};if(day.onCall)append(", reperibilità");if(day.onCallCalloutCount>0){append(", ${day.onCallCalloutCount} ${if(day.onCallCalloutCount==1)"chiamata" else "chiamate"} in reperibilità");if(day.onCallOvertimeHours>0f)append(", straordinario reperibilità ${calendarOvertimeLabel(day.onCallOvertimeHours)}")};if(day.hasNotes)append(", note presenti");if(day.hasTags)append(", etichette presenti");day.shifts.forEach{(shift,def)->append(", ");append(calendarShiftAccessibility(def.name,def.timeRangeFormatted,shift.overtimeHours,shift.isTrasferta,shift.permissionHours))};if(day.preview)append(", anteprima");if(editing&&mode==CalendarEditMode.RANGE&&day.info.date==anchor)append(", inizio periodo: scegli un giorno precedente o successivo");if(editing&&mode==CalendarEditMode.ROTATION)rotationCycleNumber(anchor,day.info.date,rotation?.daySequence?.size?:0)?.let{append(", inizio ciclo $it")}}
                 }.pointerInput(day.info.date){
                     awaitEachGesture{
                         val down=awaitFirstDown(requireUnconsumed=false)

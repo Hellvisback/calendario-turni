@@ -25,8 +25,10 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,7 +64,7 @@ private typealias ReportProgress = Animatable<Float, AnimationVector1D>
 private data class WorkReportSummary(
     val profile: WorkProfile, val metrics: List<ShiftMetric>, val hours: Float,
     val days: Int, val count: Int, val overtime: Float, val permission: Float,
-    val travel: Int, val onCallDays: Int
+    val travel: Int, val onCallDays: Int, val onCallCallouts: Int = 0, val onCallOvertime: Float = 0f
 )
 private fun reportNumber(value: Float) = String.format(Locale.ITALIAN, "%.1f", value)
 private fun hourLabel(value: Float) = reportNumber(value) + " h"
@@ -149,7 +151,7 @@ fun ReportScreen(
     val stats=computedStats?:com.turni.calendario.repository.ComprehensiveReportStats(0,0f,0f,0,0,0,0,0,0,emptyMap())
     val metrics = remember(assignments, definitions) { reportMetrics(assignments,definitions) }
     val profiles = ShiftRepository.workProfiles.toList()
-    val workSummaries = remember(assignments, definitions, metrics, profiles, extrasByProfileSnapshot, reperibilitaByProfileSnapshot) {
+    val workSummaries = remember(start, end, assignments, definitions, metrics, profiles, extrasByProfileSnapshot, reperibilitaByProfileSnapshot) {
         val byId = definitions.associateBy { it.id }
         val byWork = assignments.mapNotNull { assigned -> byId[assigned.shiftDefId]?.let { assigned to it } }
             .groupBy { it.second.workProfileId }
@@ -166,10 +168,26 @@ fun ReportScreen(
                     assigned.effectivePermissionHours().coerceIn(0f, baseHours).toDouble()
                 } else 0.0
             }.toFloat()
-            WorkReportSummary(work, workMetrics, workMetrics.sumOf { it.hours.toDouble() }.toFloat(),
+            val workCallouts = extrasByProfileSnapshot[work.id].orEmpty()
+                .filterKeys { !it.isBefore(start) && !it.isAfter(end) }
+                .values.flatMap { it.onCallCallouts }
+            val onCallCalloutsCount = workCallouts.size
+            val onCallOvertimeTotal = workCallouts.sumOf {
+                (if (it.overtimeHours.isFinite()) it.overtimeHours.coerceAtLeast(0f) else 0f).toDouble()
+            }.toFloat()
+            WorkReportSummary(
+                work,
+                workMetrics,
+                workMetrics.sumOf { it.hours.toDouble() }.toFloat() + onCallOvertimeTotal,
                 shifts.filter { it.second.category == ShiftCategory.LAVORO }.map { it.first.date }.distinct().size,
-                shifts.size, shifts.sumOf { it.first.effectiveOvertimeHours().toDouble() }.toFloat(), permissionTotal,
-                shifts.count { it.first.isTrasferta }, shifts.map { it.first.date }.distinct().count { ShiftRepository.isOnCall(it, work.id) })
+                shifts.size,
+                shifts.sumOf { it.first.effectiveOvertimeHours().toDouble() }.toFloat() + onCallOvertimeTotal,
+                permissionTotal,
+                shifts.count { it.first.isTrasferta },
+                shifts.map { it.first.date }.distinct().count { ShiftRepository.isOnCall(it, work.id) },
+                onCallCalloutsCount,
+                onCallOvertimeTotal
+            )
         }
     }
     // Reset atomically with activation/data, before anything can be drawn. Resetting
@@ -179,7 +197,8 @@ fun ReportScreen(
         if(active&&computedStats!=null)progress.animateTo(1f,spring(dampingRatio=1f,stiffness=55f))
     }
     val periodKey = "$mode/$start/$end"
-    val shapeKeys = metrics.map { "model:"+it.definition.id } + if(stats.countReperibilita>0) listOf("oncall") else emptyList()
+    val hasOnCallCard = stats.countReperibilita > 0 || stats.countOnCallCallouts > 0
+    val shapeKeys = metrics.map { "model:"+it.definition.id } + if(hasOnCallCard) listOf("oncall") else emptyList()
     val shapePlan = remember(shapeKeys) { reportShapePlan(shapeKeys) }
     Box(Modifier.fillMaxSize().background(ObsidianBackground).onGloballyPositioned { rootTop=it.boundsInRoot().top }) {
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal=16.dp)) {
@@ -262,7 +281,19 @@ fun ReportScreen(
         }
         }
         }
-        item("hero:$periodKey") { ReportHero(stats.totalHours,stats.workedDays,assignments.size,stats.totalOvertimeHours,stats.totalPermissionHours,metrics,progress) }
+        item("hero:$periodKey") {
+            ReportHero(
+                hours = stats.totalHours,
+                days = stats.workedDays,
+                assignments = assignments.size,
+                overtime = stats.totalOvertimeHours,
+                permission = stats.totalPermissionHours,
+                metrics = metrics,
+                animation = progress,
+                onCallCallouts = stats.countOnCallCallouts,
+                onCallOvertime = stats.onCallOvertimeHours
+            )
+        }
         item("hero-gap") { Spacer(Modifier.height(12.dp)) }
         val metricsPerRow = if (density.fontScale > 1.3f) 1 else 2
         val metricRows = metrics.chunked(metricsPerRow)
@@ -277,20 +308,20 @@ fun ReportScreen(
                     }
                 }
                 if(row.size==1 && metricsPerRow==2) {
-                    if(stats.countReperibilita>0) ReportMetric("Reperibilità",ColorReperibilita,stats.countReperibilita,0f,false,
-                        shapePlan.last(),metrics.size,progress,Modifier.weight(1f),true)
+                    if(hasOnCallCard) ReportMetric("Reperibilità",ColorReperibilita,stats.countReperibilita,0f,false,
+                        shapePlan.last(),metrics.size,progress,Modifier.weight(1f),true,onCallCallouts=stats.countOnCallCallouts)
                     else Spacer(Modifier.weight(1f))
                 }
             }
         }
-        if(stats.countReperibilita>0 && (metricsPerRow==1 || metrics.size%2==0)) item("oncall:$periodKey") {
+        if(hasOnCallCard && (metricsPerRow==1 || metrics.size%2==0)) item("oncall:$periodKey") {
             Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 ReportMetric("Reperibilità",ColorReperibilita,stats.countReperibilita,0f,false,
-                    shapePlan.last(),metrics.size,progress,Modifier.weight(1f),true)
+                    shapePlan.last(),metrics.size,progress,Modifier.weight(1f),true,onCallCallouts=stats.countOnCallCallouts)
                 if(metricsPerRow==2)Spacer(Modifier.weight(1f))
             }
         }
-        if (activeDefinitions.isEmpty() && metrics.isEmpty() && stats.countReperibilita == 0) item("empty-models") {
+        if (activeDefinitions.isEmpty() && metrics.isEmpty() && !hasOnCallCard) item("empty-models") {
             Surface(shape = RoundedCornerShape(20.dp), color = ObsidianSurface, modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -340,7 +371,7 @@ fun ReportScreen(
                     }
                 }
             }
-        } else if (metrics.isEmpty() && stats.countReperibilita == 0) item("empty") {
+        } else if (metrics.isEmpty() && !hasOnCallCard) item("empty") {
             Surface(shape=RoundedCornerShape(18.dp),color=ObsidianSurface) {
                 Text("Nessun turno nel periodo selezionato",Modifier.fillMaxWidth().padding(20.dp),fontSize=12.sp,color=reportMuted,textAlign=TextAlign.Center)
             }
@@ -454,162 +485,405 @@ private fun ReportWorkSection(summary:WorkReportSummary,index:Int,lastIndex:Int,
                     Text(if(metric.definition.isAllDay && metric.hours==0f) "—" else hourLabel(metric.hours),Modifier.width(48.dp),fontSize=11.sp,color=reportMuted,textAlign=TextAlign.End)
                 } }
             }
-            if(summary.overtime>0)ReportWorkExtra("Straordinari",hourLabel(summary.overtime))
-            if(summary.permission>0f)ReportWorkExtra("Permessi","−"+hourLabel(summary.permission))
-            if(summary.travel>0)ReportWorkExtra("Trasferte","${summary.travel}")
-            if(summary.onCallDays>0)ReportWorkExtra("Reperibilità","${summary.onCallDays} giorni")
-            if(summary.count==0)Text("Nessun turno nel periodo",Modifier.padding(vertical=10.dp),fontSize=10.sp,color=reportMuted)
+            if (summary.overtime > 0f) {
+                val overtimeText = when {
+                    summary.onCallOvertime > 0f && summary.onCallOvertime < summary.overtime ->
+                        "${hourLabel(summary.overtime)} (di cui ${hourLabel(summary.onCallOvertime)} rep.)"
+                    summary.onCallOvertime > 0f ->
+                        "${hourLabel(summary.overtime)} (da reperibilità)"
+                    else -> hourLabel(summary.overtime)
+                }
+                ReportWorkExtra("Straordinari", overtimeText)
+            }
+            if (summary.permission > 0f) ReportWorkExtra("Permessi", "−" + hourLabel(summary.permission))
+            if (summary.travel > 0) ReportWorkExtra("Trasferte", "${summary.travel}")
+            if (summary.onCallDays > 0) ReportWorkExtra("Reperibilità", "${summary.onCallDays} giorni")
+            if (summary.onCallCallouts > 0) {
+                val calloutText = if (summary.onCallOvertime > 0f) {
+                    "${summary.onCallCallouts} · +${hourLabel(summary.onCallOvertime)}"
+                } else {
+                    "${summary.onCallCallouts} · 0 h straord."
+                }
+                ReportWorkExtra("Chiamate reperibilità", calloutText)
+            }
+            if (summary.count == 0 && summary.onCallCallouts == 0) Text("Nessun turno nel periodo", Modifier.padding(vertical = 10.dp), fontSize = 10.sp, color = reportMuted)
         }
     }
 }
 @Composable
 private fun ReportWorkExtra(label:String,value:String) { Row(Modifier.fillMaxWidth().padding(bottom=6.dp)) { Text(label,Modifier.weight(1f),fontSize=11.sp,color=reportMuted);Text(value,fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=reportInk) } }
 
-private data class DialSector(val start: Float, val end: Float, val outline: Path)
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReportDistributionDial(metrics:List<ShiftMetric>,colors:List<Color>,total:Int,animation:ReportProgress) {
-    val sweep = 280f
-    val startAngle = 130f
-    val sectors = remember(metrics) { reportRingBoundaries(metrics.map { it.count }, 0f, sweep, 0f) }
-    val track = ObsidianBorderSubtle.copy(alpha = 0.48f)
-    val badgeFill = ObsidianSurfaceHigh.copy(alpha = 0.72f)
-    val badgeBorder = ObsidianBorderSubtle.copy(alpha = 0.50f)
-    val cardSurface = ObsidianSurface
-    val hairlineColor = Color(currentTurniPalette.outline).copy(alpha = 0.28f)
-    Column(horizontalAlignment=Alignment.CenterHorizontally) {
-        Box(Modifier.size(108.dp,98.dp),contentAlignment=Alignment.Center) {
-            Spacer(Modifier.matchParentSize().drawWithCache {
-                val outer = size.width / 2f
-                val strokeWidth = 13.8.dp.toPx()
-                val inner = outer - strokeWidth
-                val center = Offset(outer, outer)
-                val outerBounds = Rect(center, outer)
-                val innerBounds = Rect(center, inner)
-                val halfThickness = (outer - inner) * 0.5f
-                val badgeSize = 56.dp.toPx()
-                val badgePath = reportShapePath("scallop", badgeSize, badgeSize)
-                val badgeOffset = Offset(center.x - badgeSize * 0.5f, center.y - badgeSize * 0.5f)
-                val badgeStroke = 0.9.dp.toPx()
-                val sectorStroke = 0.6.dp.toPx()
-                fun point(radius:Float,angle:Float):Offset {
-                    val radians = Math.toRadians(angle.toDouble())
-                    return center + Offset(radius*cos(radians).toFloat(),radius*sin(radians).toFloat())
-                }
-                fun outline(start:Float,span:Float,path:Path): Path {
-                    // Round into capsule ends while shrinking smoothly for micro-segments and reveal.
-                    val spanRad = Math.toRadians(span.toDouble()).toFloat()
-                    val corner = minOf(halfThickness * 0.98f, inner * spanRad * 0.45f)
-                    val outerInset = Math.toDegrees((corner/outer).toDouble()).toFloat()
-                    val innerInset = Math.toDegrees((corner/inner).toDouble()).toFloat()
-                    val end = start + span
-                    return path.apply {
-                        reset()
-                        fun line(p:Offset) = lineTo(p.x,p.y)
-                        fun bend(control:Offset,target:Offset) = quadraticBezierTo(control.x,control.y,target.x,target.y)
-                        arcTo(outerBounds,start+outerInset,span-2*outerInset,true)
-                        bend(point(outer,end),point(outer-corner,end))
-                        line(point(inner+corner,end))
-                        bend(point(inner,end),point(inner,end-innerInset))
-                        arcTo(innerBounds,end-innerInset,-span+2*innerInset,false)
-                        bend(point(inner,start),point(inner+corner,start))
-                        line(point(outer-corner,start))
-                        bend(point(outer,start),point(outer,start+outerInset))
-                        close()
+private fun ReportHero(
+    hours: Float,
+    days: Int,
+    assignments: Int,
+    overtime: Float,
+    permission: Float,
+    metrics: List<ShiftMetric>,
+    animation: ReportProgress,
+    onCallCallouts: Int = 0,
+    onCallOvertime: Float = 0f
+) {
+    val dark = TurniThemeState.dark
+    val palette = currentTurniPalette
+    val density = LocalDensity.current
+    val largeText = density.fontScale > 1.3f
+    val fill = Color(palette.surface)
+    val titleInk = TextPrimary
+    val mutedInk = TextSecondary
+    val trackColor = ObsidianSurfaceHigh
+    val hairlineColor = Color(palette.outline).copy(alpha = 0.28f)
+    val distribution = metrics
+    val pigments = remember(distribution, dark) {
+        distribution.map { shiftDisplayColor(it.definition.color, dark, it.definition.id) }
+    }
+    val boundaries = remember(distribution) {
+        reportRingBoundaries(distribution.map { it.count }, 0f, 1f, 0f)
+    }
+    val totalCount = remember(distribution) {
+        distribution.sumOf { it.count }.coerceAtLeast(1)
+    }
+    var focusedShiftId by remember(metrics) { mutableStateOf<String?>(null) }
+    val segmentAlphas = distribution.map { metric ->
+        key(metric.definition.id) {
+            val target = if (focusedShiftId == null || focusedShiftId == metric.definition.id) 1f else 0.35f
+            animateFloatAsState(
+                targetValue = target,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "reportSegmentAlpha"
+            )
+        }
+    }
+    val gapPx = with(density) { 3.dp.toPx() }
+    val cornerPx = with(density) { 5.dp.toPx() }
+    val hairlinePx = with(density) { 0.6.dp.toPx() }
+    val cornerRadius = remember(cornerPx) { CornerRadius(cornerPx, cornerPx) }
+    val hairlineStroke = remember(hairlinePx) { Stroke(hairlinePx) }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = fill,
+        border = BorderStroke(1.dp, ObsidianBorderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = animation.value
+                translationY = (1f - animation.value) * 12f
+                val s = 0.985f + 0.015f * animation.value
+                scaleX = s
+                scaleY = s
+            }
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 1. Header minimale
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Resoconto totale",
+                    modifier = Modifier.weight(1f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = mutedInk
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianSurfaceContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SiteIcon("layers-2", null, Modifier.size(11.dp), tint = mutedInk)
+                        Text(
+                            text = "Tutti i lavori",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = mutedInk
+                        )
                     }
                 }
-                val trackPath = outline(startAngle,sweep,Path())
-                val partial = Path()
-                val slices = sectors.mapIndexedNotNull { index, boundary ->
-                    val rawSpan = boundary.endDistance - boundary.startDistance
-                    val halfGap = minOf(2.2f, rawSpan * 0.22f)
-                    val start = boundary.startDistance + if(index==0) 0f else halfGap
-                    val end = boundary.endDistance - if(index==sectors.lastIndex) 0f else halfGap
-                    if (end - start < 0.25f) null
-                    else index to DialSector(start,end,outline(startAngle+start,end-start,Path()))
-                }
-                onDrawBehind {
-                    translate(badgeOffset.x, badgeOffset.y) {
-                        drawPath(badgePath, badgeFill)
-                        drawPath(badgePath, badgeBorder, style = Stroke(badgeStroke))
+            }
+
+            // 2. Riga KPI editoriale
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        ReportAnimatedValue(
+                            value = hours,
+                            animation = animation,
+                            decimal = true,
+                            fontSize = if (largeText) 30.sp else 40.sp,
+                            lineHeight = if (largeText) 34.sp else 44.sp,
+                            letterSpacing = (-1.2).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = titleInk
+                        )
+                        Text(
+                            text = "h",
+                            modifier = Modifier.padding(bottom = if (largeText) 4.dp else 6.dp),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = mutedInk
+                        )
                     }
-                    drawPath(trackPath, track)
-                    val head = sweep * animation.value.coerceIn(0f,1f)
-                    for ((index, slice) in slices) {
-                        if (head <= slice.start) break
-                        val visibleSpan = minOf(head, slice.end) - slice.start
-                        if (visibleSpan < 0.25f) continue
-                        val visible = if (head >= slice.end) slice.outline else
-                            outline(startAngle+slice.start,visibleSpan,partial)
-                        val sectorColor = colors[index]
-                        drawPath(visible, sectorColor)
-                        if (contrastRatio(cardSurface, sectorColor) < 1.35f) {
-                            drawPath(visible, hairlineColor, style = Stroke(sectorStroke))
+                    Text(
+                        text = "ore lavorate",
+                        fontSize = 12.sp,
+                        color = mutedInk
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianSurfaceContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ReportAnimatedValue(
+                                value = days.toFloat(),
+                                animation = animation,
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = titleInk
+                            )
+                            Text(
+                                text = "giorni",
+                                fontSize = 10.sp,
+                                color = mutedInk
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(26.dp)
+                                .background(ObsidianBorderSubtle)
+                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ReportAnimatedValue(
+                                value = assignments.toFloat(),
+                                animation = animation,
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = titleInk
+                            )
+                            Text(
+                                text = "turni",
+                                fontSize = 10.sp,
+                                color = mutedInk
+                            )
                         }
                     }
                 }
-            })
-            ReportAnimatedValue(total.toFloat(),animation,modifier=Modifier.offset(y=5.dp),fontSize=if(total>=1000)19.sp else 24.sp,fontWeight=FontWeight.Bold)
+            }
+
+            // 3. Barra espressiva segmentata orizzontale
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(trackColor)
+            ) {
+                if (boundaries.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val progressHead = animation.value.coerceIn(0f, 1f)
+                        val fullWidth = size.width
+                        val barHeight = size.height
+                        for (index in boundaries.indices) {
+                            val boundary = boundaries[index]
+                            val rawStart = boundary.startDistance
+                            val rawEnd = boundary.endDistance
+                            if (progressHead <= rawStart) break
+                            val visibleEnd = minOf(progressHead, rawEnd)
+                            val left = rawStart * fullWidth + if (index == 0) 0f else gapPx * 0.5f
+                            val trailingInset = if (index == boundaries.lastIndex || visibleEnd < rawEnd) 0f else gapPx * 0.5f
+                            val right = visibleEnd * fullWidth - trailingInset
+                            val segWidth = right - left
+                            if (segWidth <= 0.5f) continue
+                            val baseColor = pigments[index]
+                            val segAlpha = segmentAlphas[index].value
+                            drawRoundRect(
+                                color = baseColor.copy(alpha = segAlpha),
+                                topLeft = Offset(left, 0f),
+                                size = Size(segWidth, barHeight),
+                                cornerRadius = cornerRadius
+                            )
+                            if (contrastRatio(trackColor, baseColor) < 1.35f) {
+                                drawRoundRect(
+                                    color = hairlineColor.copy(alpha = hairlineColor.alpha * segAlpha),
+                                    topLeft = Offset(left, 0f),
+                                    size = Size(segWidth, barHeight),
+                                    cornerRadius = cornerRadius,
+                                    style = hairlineStroke
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Legenda compatta interattiva
+            if (distribution.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    distribution.forEachIndexed { index, metric ->
+                        val isSelected = focusedShiftId == metric.definition.id
+                        val legendColor = pigments[index]
+                        val chipBg = if (isSelected) ObsidianSurfaceHigh else Color.Transparent
+                        val chipShape = RoundedCornerShape(10.dp)
+                        val pct = ((metric.count.toFloat() / totalCount.toFloat()) * 100f).roundToInt()
+                        Surface(
+                            shape = chipShape,
+                            color = chipBg,
+                            modifier = Modifier.bouncyClickable {
+                                focusedShiftId = if (isSelected) null else metric.definition.id
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(legendColor)
+                                        .then(
+                                            if (contrastRatio(fill, legendColor) < 1.35f) {
+                                                Modifier.border(0.6.dp, hairlineColor, CircleShape)
+                                            } else Modifier
+                                        )
+                                )
+                                Text(
+                                    text = metric.definition.name,
+                                    fontSize = 11.sp,
+                                    color = if (focusedShiftId == null || isSelected) titleInk else mutedInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${metric.count}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (focusedShiftId == null || isSelected) titleInk else mutedInk
+                                )
+                                if (isSelected) {
+                                    val detailText = if (metric.definition.isAllDay && metric.hours == 0f) {
+                                        "· $pct%"
+                                    } else {
+                                        "· ${hourLabel(metric.hours)} ($pct%)"
+                                    }
+                                    Text(
+                                        text = detailText,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = mutedInk
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Pillole semantiche compatte per extra
+            if (overtime > 0f || permission > 0f || onCallCallouts > 0) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (overtime > 0f) {
+                        val bg = Color(palette.overtime.fill)
+                        val ink = readableInk(bg, Color(palette.overtime.ink))
+                        ReportSemanticPill(
+                            text = "+${hourLabel(overtime)} straordinari",
+                            background = bg,
+                            ink = ink
+                        )
+                    }
+                    if (permission > 0f) {
+                        val bg = Color(palette.warning.fill)
+                        val ink = readableInk(bg, Color(palette.warning.ink))
+                        ReportSemanticPill(
+                            text = "−${hourLabel(permission)} permessi",
+                            background = bg,
+                            ink = ink
+                        )
+                    }
+                    if (onCallCallouts > 0) {
+                        val bg = Color(palette.onCall.fill)
+                        val ink = readableInk(bg, Color(palette.onCall.ink))
+                        val calloutLabel = buildString {
+                            append("$onCallCallouts ")
+                            append(if (onCallCallouts == 1) "chiamata" else "chiamate")
+                            append(" rep.")
+                            if (onCallOvertime > 0f) {
+                                append(" · +${hourLabel(onCallOvertime)}")
+                            }
+                        }
+                        ReportSemanticPill(
+                            text = calloutLabel,
+                            background = bg,
+                            ink = ink,
+                            icon = "phone-call"
+                        )
+                    }
+                }
+            }
         }
-        Text("Turni totali",fontSize=11.sp,color=reportMuted)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReportHero(hours:Float,days:Int,assignments:Int,overtime:Float,permission:Float,metrics:List<ShiftMetric>,animation:ReportProgress) {
-    val dark = TurniThemeState.dark
-    val palette=currentTurniPalette
-    val largeText=LocalDensity.current.fontScale>1.3f
-    val fill=Color(palette.surface)
-    val titleInk=Color(palette.text)
-    val detailInk=Color(palette.text)
-    val hairlineColor = Color(palette.outline).copy(alpha = 0.28f)
-    val distribution=metrics
-    val pigments=remember(metrics,dark) { metrics.map { shiftDisplayColor(it.definition.color, dark, it.definition.id) } }
-    Surface(shape=RoundedCornerShape(23.dp),color=fill,modifier=Modifier.fillMaxWidth().graphicsLayer { alpha=animation.value;translationY=(1-animation.value)*12;scaleX=.98f+.02f*animation.value;scaleY=scaleX }) {
-        Box {
-            Column(Modifier.padding(start=16.dp,end=16.dp,top=16.dp,bottom=12.dp)) {
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text("Resoconto totale",Modifier.weight(1f),fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=titleInk)
-                    SiteIcon("layers-2",null,Modifier.size(12.dp),tint=detailInk)
-                    Text("Tutti i lavori",Modifier.padding(start=4.dp),fontSize=10.sp,color=detailInk)
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        ReportAnimatedValue(hours,animation,true,fontSize=if(largeText)28.sp else 38.sp,lineHeight=if(largeText)32.sp else 42.sp,letterSpacing=(-1).sp,fontWeight=FontWeight.Bold,color=titleInk)
-                        Text("ore lavorate",fontSize=12.sp,color=detailInk)
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                            ReportAnimatedValue(days.toFloat(),animation,fontSize=16.sp,fontWeight=FontWeight.SemiBold,color=titleInk)
-                            Text("Giorni lavorati",fontSize=11.sp,color=detailInk)
-                        }
-                    }
-                    ReportDistributionDial(distribution,pigments,assignments,animation)
-                }
-                Divider(color=ObsidianBorderSubtle)
-                distribution.chunked(if(largeText)1 else 2).forEach { row -> Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    row.forEach { metric -> Row(Modifier.weight(1f).heightIn(min=27.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                        val legendColor = remember(dark, metric.definition.color, metric.definition.id) {
-                            shiftDisplayColor(metric.definition.color, dark, metric.definition.id)
-                        }
-                        val swatchShape = RoundedCornerShape(3.dp)
-                        Box(
-                            Modifier
-                                .size(9.dp)
-                                .clip(swatchShape)
-                                .background(legendColor)
-                                .then(if (contrastRatio(fill, legendColor) < 1.35f) Modifier.border(0.6.dp, hairlineColor, swatchShape) else Modifier)
-                        )
-                        Text(metric.definition.name,Modifier.weight(1f),fontSize=10.sp,color=detailInk,maxLines=2)
-                        Text("${metric.count}",fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=titleInk)
-                    } };if(row.size==1&&!largeText)Spacer(Modifier.weight(1f))
-                } }
-                if(overtime>0||permission>0f) FlowRow(Modifier.padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                    if(overtime>0) Text("Inclusi ${hourLabel(overtime)} di straordinario",fontSize=10.sp,color=detailInk)
-                    if(permission>0f) Text("Dedotti ${hourLabel(permission)} di permesso",fontSize=10.sp,color=detailInk)
-                }
+private fun ReportSemanticPill(
+    text: String,
+    background: Color,
+    ink: Color,
+    icon: String? = null
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = background
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (icon != null) {
+                SiteIcon(icon, null, Modifier.size(11.dp), tint = ink)
             }
+            Text(
+                text = text,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ink,
+                maxLines = 1
+            )
         }
     }
 }
@@ -627,33 +901,74 @@ private fun ReportSegments(selected:ReportPeriodMode,onSelect:(ReportPeriodMode)
 }
 
 @Composable
-private fun ReportMetric(name:String,color:Color,count:Int,hours:Float,allDay:Boolean,shape:String,index:Int,animation:ReportProgress,modifier:Modifier,onCall:Boolean=false,definitionId:String?=null) {
-    val dark=TurniThemeState.dark
-    val style=TurniThemeState.style
-    val tone=remember(color,dark,onCall,style,definitionId){metricColorStyle(color,dark,onCall,style,definitionId)}
-    val background=tone.fill
-    val ink=tone.ink
-    val secondaryInk=tone.secondaryInk
-    val face=remember(background,ink,dark) { Brush.linearGradient(
-        listOf(
-            readableChartTint(background, Color.White, ink, if (dark) .06f else .10f),
-            background,
-            if (dark) readableChartTint(background, Color.Black, ink, .05f)
-            else readableChartTint(background, ink, ink, .03f)
-        ),
-        start=Offset(15f,5f),end=Offset(145f,155f)) }
-    val path=remember(shape){reportShapePath(shape, 160f, 160f)}
-    Box(modifier.aspectRatio(1f).graphicsLayer{val entrance=reportEntranceProgress(animation.value,index);alpha=entrance;translationY=(1-entrance)*12;scaleX=.94f+.06f*entrance;scaleY=scaleX;rotationZ=(if(index%2==0)-.8f else .8f)*(1-entrance)},contentAlignment=Alignment.Center) {
+private fun ReportMetric(
+    name: String,
+    color: Color,
+    count: Int,
+    hours: Float,
+    allDay: Boolean,
+    shape: String,
+    index: Int,
+    animation: ReportProgress,
+    modifier: Modifier,
+    onCall: Boolean = false,
+    definitionId: String? = null,
+    onCallCallouts: Int = 0
+) {
+    val dark = TurniThemeState.dark
+    val style = TurniThemeState.style
+    val tone = remember(color, dark, onCall, style, definitionId) { metricColorStyle(color, dark, onCall, style, definitionId) }
+    val background = tone.fill
+    val ink = tone.ink
+    val secondaryInk = tone.secondaryInk
+    val face = remember(background, ink, dark) {
+        Brush.linearGradient(
+            listOf(
+                readableChartTint(background, Color.White, ink, if (dark) .03f else .04f),
+                background,
+                readableChartTint(background, if (dark) Color.Black else ink, ink, if (dark) .03f else .02f)
+            ),
+            start = Offset(20f, 10f),
+            end = Offset(140f, 150f)
+        )
+    }
+    val path = remember(shape) { reportShapePath(shape, 160f, 160f) }
+    Box(
+        modifier
+            .aspectRatio(1f)
+            .graphicsLayer {
+                val entrance = reportEntranceProgress(animation.value, index)
+                alpha = entrance
+                translationY = (1f - entrance) * 12f
+                scaleX = 0.94f + 0.06f * entrance
+                scaleY = scaleX
+                rotationZ = (if (index % 2 == 0) -0.8f else 0.8f) * (1f - entrance)
+            },
+        contentAlignment = Alignment.Center
+    ) {
         Canvas(Modifier.matchParentSize()) {
-            scale(size.width/160f,size.height/160f,pivot=Offset.Zero) {
-                drawPath(path,face)
+            scale(size.width / 160f, size.height / 160f, pivot = Offset.Zero) {
+                drawPath(path, face)
             }
         }
-        Column(Modifier.fillMaxWidth(.76f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            Text(name,color=ink,fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold,maxLines=3,overflow=TextOverflow.Ellipsis,textAlign=TextAlign.Center)
-            ReportAnimatedValue(count.toFloat(),animation,fontSize=30.sp,lineHeight=30.sp,fontWeight=FontWeight.Bold,letterSpacing=(-1.3).sp,color=ink)
-            if(onCall||allDay)Text(if(onCall)"giornate" else "Giornata intera",color=secondaryInk,fontSize=11.sp,lineHeight=14.sp,fontWeight=FontWeight.Medium)
-            else ReportAnimatedValue(hours,animation,true," h",fontSize=11.sp,color=secondaryInk,lineHeight=14.sp,fontWeight=FontWeight.Medium)
+        Column(
+            Modifier.fillMaxWidth(.76f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(name, color = ink, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            ReportAnimatedValue(count.toFloat(), animation, fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.3).sp, color = ink)
+            if (onCall || allDay) {
+                val subtitle = when {
+                    onCall && onCallCallouts > 0 ->
+                        "${if (count == 1) "giorno" else "giorni"} · $onCallCallouts ${if (onCallCallouts == 1) "chiamata" else "chiamate"}"
+                    onCall -> "giornate"
+                    else -> "Giornata intera"
+                }
+                Text(subtitle, color = secondaryInk, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            } else {
+                ReportAnimatedValue(hours, animation, true, " h", fontSize = 11.sp, color = secondaryInk, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+            }
         }
     }
 }
