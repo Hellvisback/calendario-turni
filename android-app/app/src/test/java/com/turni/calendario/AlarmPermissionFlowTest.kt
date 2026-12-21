@@ -2,6 +2,7 @@ package com.turni.calendario
 
 import com.turni.calendario.alarm.AlarmPermissionSnapshot
 import com.turni.calendario.alarm.AlarmPermissionStep
+import com.turni.calendario.alarm.allRequiredPermissionsReady
 import com.turni.calendario.alarm.corePermissionsReady
 import com.turni.calendario.alarm.resolveNextAlarmPermissionStep
 import org.junit.Assert.assertEquals
@@ -209,5 +210,28 @@ class AlarmPermissionFlowTest {
 
         val api33Ready = api33MissingRuntime.copy(runtimePostNotificationsGranted = true)
         assertTrue(corePermissionsReady(api33Ready))
+    }
+
+    @Test
+    fun allRequiredPermissionsReadyChecksFullScreenIntentOnlyOnApi34Plus() {
+        val api33WithoutFullScreen = AlarmPermissionSnapshot(
+            sdkInt = 33,
+            exactAlarmGranted = true,
+            notificationsEnabled = true,
+            runtimePostNotificationsGranted = true,
+            notificationChannelBlocked = false,
+            fullScreenIntentGranted = false,
+        )
+        assertTrue(allRequiredPermissionsReady(api33WithoutFullScreen))
+
+        val api34WithoutFullScreen = api33WithoutFullScreen.copy(sdkInt = 34)
+        assertTrue(corePermissionsReady(api34WithoutFullScreen))
+        assertFalse(allRequiredPermissionsReady(api34WithoutFullScreen))
+
+        val api34WithFullScreen = api34WithoutFullScreen.copy(fullScreenIntentGranted = true)
+        assertTrue(allRequiredPermissionsReady(api34WithFullScreen))
+
+        val api34MissingExactWithFullScreen = api34WithFullScreen.copy(exactAlarmGranted = false)
+        assertFalse(allRequiredPermissionsReady(api34MissingExactWithFullScreen))
     }
 }

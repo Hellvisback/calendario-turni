@@ -641,15 +641,33 @@ internal fun NativeDayCard(
     val subPanel = page !is DayCardPage.Overview
     LaunchedEffect(subPanel) { onDetailsActive(subPanel) }
     DisposableEffect(Unit) { onDispose { onDetailsActive(false) } }
-    // Keep both page edges anchored while the keyboard is moving. The transition changes
-    // layer opacity and offset only, without animating the container's measured height.
-    AnimatedContent(page, contentAlignment = Alignment.BottomCenter, transitionSpec = {
-        (fadeIn(tween(190, delayMillis = 35)) +
-            slideInVertically(tween(220, easing = panelEasing)) { it / 30 } togetherWith
-            fadeOut(tween(150))) using null
-    }, label = "daySheetPage") { currentPage ->
-        Surface(shape = RoundedCornerShape(23.dp), color = ObsidianSurface,
-            border = BorderStroke(1.dp, ObsidianBorder), shadowElevation = 12.dp) {
+    // Single persistent card surface so page transitions never stack shadows or borders.
+    Surface(
+        shape = RoundedCornerShape(23.dp),
+        color = ObsidianSurface,
+        border = BorderStroke(1.dp, ObsidianBorder),
+        shadowElevation = 12.dp,
+    ) {
+        AnimatedContent(
+            targetState = page,
+            contentAlignment = Alignment.BottomCenter,
+            transitionSpec = {
+                val goingBack = targetState is DayCardPage.Overview && initialState !is DayCardPage.Overview
+                val contentTransform = if (!goingBack) {
+                    fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(240, easing = CubicBezierEasing(0.20f, 0.90f, 0.22f, 1f))) { it / 28 } togetherWith
+                        fadeOut(tween(115, easing = FastOutLinearInEasing))
+                } else {
+                    fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(220, easing = CubicBezierEasing(0.20f, 0.90f, 0.22f, 1f))) { -it / 32 } togetherWith
+                        fadeOut(tween(110, easing = FastOutLinearInEasing))
+                }
+                contentTransform using SizeTransform(clip = true) { _, _ ->
+                    spring(dampingRatio = 0.88f, stiffness = 420f)
+                }
+            },
+            label = "daySheetPage",
+        ) { currentPage ->
             Column(Modifier.fillMaxWidth().heightIn(max = maxPanelHeight).padding(10.dp)) {
                 when (currentPage) {
                     is DayCardPage.SelectShift -> {
@@ -1661,7 +1679,7 @@ private fun ColumnScope.ShiftDetailsContent(
     val bothValid = startValid && valid
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PanelIcon("arrow-left", "Torna al dettaglio giorno", onBack, width = 36.dp, height = 36.dp, glyphSize = 18.dp)
+        PanelIcon("arrow-left", "Torna al dettaglio giorno", { focus.clearFocus(); keyboard?.hide(); onBack() }, width = 36.dp, height = 36.dp, glyphSize = 18.dp)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 SiteIcon("settings", null, Modifier.size(12.dp), TextSecondary)
@@ -2622,18 +2640,22 @@ private fun ColumnScope.OnCallCalloutsContent(
                 } else null
                 if (rawStart.isEmpty() || rawEnd.isEmpty()) {
                     validationError = "Inserisci inizio e fine oppure spunta «Senza straordinario»"
+                    onFeedback(ActionFeedback("Inserisci inizio e fine o spunta 0 h", true))
                     return@PanelButton
                 }
                 if (formattedStart == null || formattedEnd == null) {
                     validationError = "Inserisci orari validi nel formato HH:mm"
+                    onFeedback(ActionFeedback("Formato orario non valido (HH:mm)", true))
                     return@PanelButton
                 }
                 if (formattedStart == formattedEnd) {
                     validationError = "L'orario di fine deve essere diverso dall'inizio"
+                    onFeedback(ActionFeedback("Fine diversa dall'inizio", true))
                     return@PanelButton
                 }
                 if (calculated == null || calculated <= 0f) {
                     validationError = "La durata deve essere tra 1 min e 16 ore"
+                    onFeedback(ActionFeedback("Durata tra 1 min e 16 ore", true))
                     return@PanelButton
                 }
                 startTime = TextFieldValue(formattedStart, TextRange(formattedStart.length))

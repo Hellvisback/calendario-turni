@@ -142,7 +142,9 @@ fun TurniDock(
                         scaleX=ent.leftSatelliteScale;scaleY=ent.leftSatelliteScale
                         translationY=(1f-ent.pillRise)*22f*density
                     }else{
-                        alpha=smooth(.10f,.56f,progress.value)
+                        alpha=smooth(0.58f,0.88f,progress.value)
+                        val satScale=0.62f+0.38f*smooth(0.54f,0.90f,progress.value)
+                        scaleX=satScale;scaleY=satScale
                     }
                 },
                 selected=false,onClick=onEdit,enabled=calendarSelected,
@@ -160,7 +162,9 @@ fun TurniDock(
                         scaleX=ent.rightSatelliteScale;scaleY=ent.rightSatelliteScale
                         translationY=(1f-ent.pillRise)*22f*density
                     }else{
-                        alpha=smooth(.10f,.56f,progress.value)
+                        alpha=smooth(0.58f,0.88f,progress.value)
+                        val satScale=0.62f+0.38f*smooth(0.54f,0.90f,progress.value)
+                        scaleX=satScale;scaleY=satScale
                     }
                 },
                 selected=false,onClick=onModels,enabled=calendarSelected,

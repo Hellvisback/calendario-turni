@@ -76,6 +76,7 @@ import com.turni.calendario.model.ShiftDefinition
 import com.turni.calendario.model.WorkProfile
 import com.turni.calendario.model.sortedChronologically
 import com.turni.calendario.repository.ShiftRepository
+import com.turni.calendario.ui.components.ActionFeedback
 import com.turni.calendario.ui.components.SiteIcon
 import com.turni.calendario.ui.components.SiteIconMotion
 import com.turni.calendario.ui.theme.BrandInk
@@ -126,6 +127,7 @@ fun ReperibilitaSettingsScreen(
     val activeProfileId = ShiftRepository.activeWorkProfileId
     val hasActiveShifts = ShiftRepository.shiftDefinitions.any { it.workProfileId == activeProfileId }
     val enabled = config.mode != ReperibilitaMode.MANUALE
+    var feedback by remember { mutableStateOf<ActionFeedback?>(null) }
     var lastAutoModeName by rememberSaveable {
         mutableStateOf(visibleOnCallMode(config.mode).name)
     }
@@ -151,12 +153,17 @@ fun ReperibilitaSettingsScreen(
     CloudFeatureScaffold(
         title = "Reperibilità",
         onDismiss = onDismiss,
+        feedback = feedback,
+        onDismissFeedback = { feedback = null },
     ) {
         OnCallHeroCard(
             enabled = enabled,
             statusSummary = onCallStatusSummary(config),
             onToggle = { turnOn ->
                 setReperibilitaMode(if (turnOn) lastAutoMode else ReperibilitaMode.MANUALE)
+                feedback = ActionFeedback(
+                    message = if (turnOn) "Reperibilità automatica attivata" else "Reperibilità automatica disattivata",
+                )
             },
         )
 
@@ -191,7 +198,16 @@ fun ReperibilitaSettingsScreen(
                         } else {
                             ReperibilitaMode.TURNO_SPECIFICO
                         }
-                        setReperibilitaMode(nextMode)
+                        if (nextMode != displayMode) {
+                            setReperibilitaMode(nextMode)
+                            feedback = ActionFeedback(
+                                message = if (nextMode == ReperibilitaMode.ALTERNATA_STAGIONALE) {
+                                    "Modalità stagionale attiva"
+                                } else {
+                                    "Modalità per turno attiva"
+                                },
+                            )
+                        }
                     },
                 )
 
@@ -229,6 +245,11 @@ fun ReperibilitaSettingsScreen(
                                     selected = config.shiftSpecificIds,
                                     onChange = { ids ->
                                         updateConfig { it.copy(shiftSpecificIds = ids) }
+                                        feedback = if (ids.isEmpty()) {
+                                            ActionFeedback("Nessun turno selezionato", isDestructive = true)
+                                        } else {
+                                            ActionFeedback("Regole reperibilità salvate")
+                                        }
                                     },
                                     onCreateShift = onNavigateToTurni,
                                 )
@@ -253,6 +274,7 @@ fun ReperibilitaSettingsScreen(
                                                     ),
                                                 )
                                             }
+                                            feedback = ActionFeedback("Periodo stagionale aggiornato")
                                         },
                                     )
                                     AnnualOnCallDate(
@@ -268,6 +290,7 @@ fun ReperibilitaSettingsScreen(
                                                     ),
                                                 )
                                             }
+                                            feedback = ActionFeedback("Periodo stagionale aggiornato")
                                         },
                                     )
                                     SettingsDivider()
@@ -283,6 +306,11 @@ fun ReperibilitaSettingsScreen(
                                         onChange = { ids ->
                                             updateConfig {
                                                 it.copy(seasonal = it.seasonal.copy(winterShiftIds = ids))
+                                            }
+                                            feedback = if (ids.isEmpty()) {
+                                                ActionFeedback("Nessun modello selezionato", isDestructive = true)
+                                            } else {
+                                                ActionFeedback("Modelli stagionali aggiornati")
                                             }
                                         },
                                         onCreateShift = onNavigateToTurni,
@@ -303,6 +331,7 @@ fun ReperibilitaSettingsScreen(
                                                     ),
                                                 )
                                             }
+                                            feedback = ActionFeedback("Data di riferimento aggiornata")
                                         },
                                     )
                                     SettingsDivider()
@@ -318,6 +347,7 @@ fun ReperibilitaSettingsScreen(
                                                     ),
                                                 )
                                             }
+                                            feedback = ActionFeedback("Ciclo $onCall+$work settimane salvato")
                                         },
                                     )
                                     SettingsDivider()
@@ -334,6 +364,7 @@ fun ReperibilitaSettingsScreen(
                                                     ),
                                                 )
                                             }
+                                            feedback = ActionFeedback("Settimane con reperibilità: $value")
                                         },
                                     )
                                     OnCallWeekCount(
@@ -349,6 +380,7 @@ fun ReperibilitaSettingsScreen(
                                                     ),
                                                 )
                                             }
+                                            feedback = ActionFeedback("Settimane senza reperibilità: $value")
                                         },
                                     )
                                     OnCallCycleSummary(

@@ -25,6 +25,9 @@ fun corePermissionsReady(snapshot: AlarmPermissionSnapshot): Boolean {
         !snapshot.notificationChannelBlocked
 }
 
+fun allRequiredPermissionsReady(snapshot: AlarmPermissionSnapshot): Boolean =
+    corePermissionsReady(snapshot) && (snapshot.sdkInt < 34 || snapshot.fullScreenIntentGranted)
+
 fun resolveNextAlarmPermissionStep(
     snapshot: AlarmPermissionSnapshot,
     runtimeAlreadyRequested: Boolean,

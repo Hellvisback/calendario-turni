@@ -1054,7 +1054,7 @@ internal fun ColumnScope.DayAnnotationsContent(date:LocalDate,maxHeight:Dp,onBac
     if(creatingPage) {
         DayTagEditor(null,{creating=false},inlineContent=true,inlineScope=this,onExit=onClose,onSaved={tag->selected=(selected+tag.id).distinct();query="";creating=false})
     } else {
-        TagSheetHeading("Note ed etichette",onClose,onBack)
+        TagSheetHeading("Note ed etichette",onClose,{ focus.clearFocus(); keyboard?.hide(); onBack() })
         Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             val tags=ShiftRepository.activeDayTags.filter { !it.archived || it.id in selected }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER){it.name})
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {

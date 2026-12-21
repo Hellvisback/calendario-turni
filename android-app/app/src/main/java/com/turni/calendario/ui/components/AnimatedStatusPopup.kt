@@ -34,7 +34,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Animated overlay status popup that slides in from the bottom.
+ * Animated overlay status popup that slides in from the top.
  * Does NOT push or shift existing layout — renders as an overlay on top.
  *
  * Includes:
@@ -115,8 +115,8 @@ fun AnimatedStatusPopup(
             List(18) {
                 ConfettiParticle(
                     initialX = 0.2f + rnd.nextFloat() * 0.6f,
-                    initialY = 0.88f + rnd.nextFloat() * 0.08f,
-                    angleRad = (rnd.nextFloat() * Math.PI).toFloat() + Math.PI.toFloat(), // Upward burst
+                    initialY = 0.08f + rnd.nextFloat() * 0.08f,
+                    angleRad = (rnd.nextFloat() * Math.PI).toFloat(), // Downward burst from top banner
                     speed = 120f + rnd.nextFloat() * 180f,
                     color = colors[rnd.nextInt(colors.size)],
                     size = 2.5f + rnd.nextFloat() * 2.5f,
@@ -146,7 +146,7 @@ fun AnimatedStatusPopup(
 
     Box(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.BottomCenter
+        contentAlignment = Alignment.TopCenter
     ) {
         // Confetti Canvas Layer (renders above background, below popup card)
         if (isVisible && type == PopupType.SUCCESS && confettiProgress.value < 1f) {
@@ -181,14 +181,17 @@ fun AnimatedStatusPopup(
         AnimatedVisibility(
             visible = isVisible,
             enter = slideInVertically(
-                initialOffsetY = { fullHeight -> fullHeight },
+                initialOffsetY = { fullHeight -> -fullHeight },
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 )
-            ) + fadeIn(animationSpec = tween(220)),
+            ) + fadeIn(animationSpec = tween(220)) + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = tween(220)
+            ),
             exit = slideOutVertically(
-                targetOffsetY = { fullHeight -> fullHeight },
+                targetOffsetY = { fullHeight -> -fullHeight },
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMedium
@@ -199,8 +202,8 @@ fun AnimatedStatusPopup(
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset { IntOffset(x = shakeOffset.value.toInt(), y = 0) }
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .shadow(
                         elevation = 16.dp,
                         shape = RoundedCornerShape(20.dp)

@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import com.turni.calendario.ui.components.SiteIcon
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -604,9 +605,10 @@ private fun ReportHero(
     }
     LaunchedEffect(arcRevealAnim, active, ready) {
         if (active && ready) {
+            delay(75L)
             arcRevealAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 105f)
+                animationSpec = tween(durationMillis = 840, easing = CubicBezierEasing(0.20f, 0.92f, 0.30f, 1.0f))
             )
         }
     }
@@ -663,7 +665,7 @@ private fun ReportHero(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = animation.value
+                alpha = (animation.value * 1.7f).coerceIn(0f, 1f)
                 translationY = (1f - animation.value) * 12f
                 val s = 0.985f + 0.015f * animation.value
                 scaleX = s

@@ -83,6 +83,7 @@ import com.turni.calendario.alarm.AlarmPermissionStep
 import com.turni.calendario.alarm.ShiftAlarmReceiver
 import com.turni.calendario.alarm.ShiftAlarmScheduler
 import com.turni.calendario.alarm.ShiftAlarmService
+import com.turni.calendario.alarm.allRequiredPermissionsReady
 import com.turni.calendario.alarm.corePermissionsReady
 import com.turni.calendario.alarm.resolveNextAlarmPermissionStep
 import com.turni.calendario.model.ShiftAlarmRule
@@ -135,6 +136,7 @@ fun SmartAlarmsSettingsScreen(
     var runtimeNotifRequested by remember { mutableStateOf(false) }
     var fullScreenAskedThisSession by remember { mutableStateOf(false) }
     var pendingTestAlarmAfterPermissions by remember { mutableStateOf(false) }
+    var pendingEnableAfterWizard by remember { mutableStateOf(false) }
     LaunchedEffect(pendingTest) {
         if (pendingTest) {
             delay(31_000L)
@@ -223,21 +225,38 @@ fun SmartAlarmsSettingsScreen(
     var advanceWizardRef by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var skipNextResumeCancel by remember { mutableStateOf(false) }
 
+    fun disableGlobalAlarmsIfEnabled() {
+        val latest = ShiftRepository.smartAlarmsConfig
+        if (latest.isGlobalEnabled) {
+            ShiftRepository.smartAlarmsConfig = latest.copy(isGlobalEnabled = false)
+            runCatching { ShiftAlarmScheduler.cancelScheduledAlarm(context) }
+            ShiftRepository.notifyDataChanged()
+        }
+    }
+
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refresh++
         if (granted) {
-            ShiftAlarmScheduler.scheduleNextAlarm(context)
+            if (ShiftRepository.smartAlarmsConfig.isGlobalEnabled) {
+                ShiftAlarmScheduler.scheduleNextAlarm(context)
+            }
             if (permissionWizardActive) {
-                skipNextResumeCancel = true
                 advanceWizardRef?.invoke(pendingTestAlarmAfterPermissions)
+                skipNextResumeCancel = permissionWizardActive
             }
         } else {
-            if (permissionWizardActive) {
-                permissionWizardActive = false
-                lastWizardStep = null
-                pendingTestAlarmAfterPermissions = false
+            val wasEnablingOrWizard = permissionWizardActive || pendingEnableAfterWizard
+            permissionWizardActive = false
+            lastWizardStep = null
+            pendingTestAlarmAfterPermissions = false
+            pendingEnableAfterWizard = false
+            skipNextResumeCancel = false
+            if (wasEnablingOrWizard) {
+                disableGlobalAlarmsIfEnabled()
+                report("Sveglie non attivate: autorizzazione mancante", PopupType.ERROR)
+            } else {
+                report("Consenti le notifiche nelle impostazioni per ricevere e fermare le sveglie", PopupType.WARNING)
             }
-            report("Consenti le notifiche nelle impostazioni per ricevere e fermare le sveglie", PopupType.WARNING)
         }
     }
 
@@ -308,9 +327,17 @@ fun SmartAlarmsSettingsScreen(
             }
             null -> {
                 val runTest = pendingTestAlarmAfterPermissions
+                val shouldEnable = pendingEnableAfterWizard
                 permissionWizardActive = false
                 lastWizardStep = null
                 pendingTestAlarmAfterPermissions = false
+                pendingEnableAfterWizard = false
+                skipNextResumeCancel = false
+                if (shouldEnable) {
+                    val latest = ShiftRepository.smartAlarmsConfig
+                    ShiftRepository.smartAlarmsConfig = latest.copy(isGlobalEnabled = true)
+                    ShiftRepository.notifyDataChanged()
+                }
                 ShiftAlarmScheduler.scheduleNextAlarm(context)
                 refresh++
                 if (runTest) {
@@ -321,7 +348,7 @@ fun SmartAlarmsSettingsScreen(
                         if (ok) PopupType.SUCCESS else PopupType.ERROR,
                     )
                 } else {
-                    report("Sveglie automatiche pronte", PopupType.SUCCESS)
+                    report("Sveglie automatiche attive", PopupType.SUCCESS)
                 }
                 true
             }
@@ -333,6 +360,9 @@ fun SmartAlarmsSettingsScreen(
     LaunchedEffect(autoStartPermissions) {
         if (autoStartPermissions) {
             onAutoStartConsumed()
+            pendingEnableAfterWizard = true
+            fullScreenAskedThisSession = false
+            skipNextResumeCancel = false
             permissionWizardActive = true
             advancePermissionWizard()
         }
@@ -358,9 +388,6 @@ fun SmartAlarmsSettingsScreen(
                 refresh++
                 val snapshot = readAlarmPermissionSnapshot()
                 val latest = ShiftRepository.smartAlarmsConfig
-                if (latest.isGlobalEnabled && corePermissionsReady(snapshot)) {
-                    ShiftAlarmScheduler.scheduleNextAlarm(context)
-                }
                 if (permissionWizardActive) {
                     if (skipNextResumeCancel) {
                         skipNextResumeCancel = false
@@ -373,7 +400,20 @@ fun SmartAlarmsSettingsScreen(
                             permissionWizardActive = false
                             lastWizardStep = null
                             pendingTestAlarmAfterPermissions = false
+                            pendingEnableAfterWizard = false
+                            skipNextResumeCancel = false
+                            disableGlobalAlarmsIfEnabled()
+                            report("Sveglie non attivate: autorizzazione mancante", PopupType.ERROR)
                         }
+                    }
+                } else {
+                    skipNextResumeCancel = false
+                    if (latest.isGlobalEnabled && !allRequiredPermissionsReady(snapshot)) {
+                        disableGlobalAlarmsIfEnabled()
+                        refresh++
+                        report("Sveglie disattivate: mancano le autorizzazioni", PopupType.WARNING)
+                    } else if (latest.isGlobalEnabled && allRequiredPermissionsReady(snapshot)) {
+                        ShiftAlarmScheduler.scheduleNextAlarm(context)
                     }
                 }
             }
@@ -482,20 +522,26 @@ fun SmartAlarmsSettingsScreen(
                         checked = config.isGlobalEnabled,
                         onCheckedChange = { enabled ->
                             val latest = ShiftRepository.smartAlarmsConfig
-                            ShiftRepository.smartAlarmsConfig = latest.copy(isGlobalEnabled = enabled)
                             if (enabled) {
                                 val snapshot = readAlarmPermissionSnapshot()
-                                if (corePermissionsReady(snapshot) && (snapshot.sdkInt < 34 || snapshot.fullScreenIntentGranted)) {
+                                if (allRequiredPermissionsReady(snapshot)) {
+                                    ShiftRepository.smartAlarmsConfig = latest.copy(isGlobalEnabled = true)
+                                    ShiftRepository.notifyDataChanged()
                                     ShiftAlarmScheduler.scheduleNextAlarm(context)
-                                    report("Sveglie automatiche pronte", PopupType.SUCCESS)
+                                    report("Sveglie automatiche attive", PopupType.SUCCESS)
                                 } else {
+                                    pendingEnableAfterWizard = true
+                                    fullScreenAskedThisSession = false
                                     permissionWizardActive = true
                                     advancePermissionWizard()
                                 }
                             } else {
+                                pendingEnableAfterWizard = false
+                                ShiftRepository.smartAlarmsConfig = latest.copy(isGlobalEnabled = false)
+                                ShiftRepository.notifyDataChanged()
                                 ShiftAlarmScheduler.cancelScheduledAlarm(context)
+                                report("Sveglie automatiche disattivate", PopupType.INFO)
                             }
-                            ShiftRepository.notifyDataChanged()
                             bellJob = scope.triggerAlarmMotion(bellMotion, bellJob, 620)
                             refresh++
                         },

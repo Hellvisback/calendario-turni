@@ -1,6 +1,13 @@
 package com.turni.calendario.ui.screens
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -84,7 +91,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.turni.calendario.BuildConfig
+import com.turni.calendario.alarm.AlarmPermissionSnapshot
+import com.turni.calendario.alarm.ShiftAlarmReceiver
 import com.turni.calendario.alarm.ShiftAlarmScheduler
+import com.turni.calendario.alarm.allRequiredPermissionsReady
 import com.turni.calendario.model.ReperibilitaMode
 import com.turni.calendario.model.ShiftRotation
 import com.turni.calendario.repository.FirstRunStore
@@ -156,9 +166,58 @@ fun SettingsScreen(
     var permissionRefreshTick by remember { mutableIntStateOf(0) }
     var autoStartAlarmPermissions by remember { mutableStateOf(false) }
 
+    fun readAlarmPermissionSnapshot(): AlarmPermissionSnapshot {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val runtimePostNotificationsGranted = if (Build.VERSION.SDK_INT >= 33) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val channelBlocked = manager
+            ?.getNotificationChannel(ShiftAlarmReceiver.CHANNEL_ID)
+            ?.importance == NotificationManager.IMPORTANCE_NONE
+        return AlarmPermissionSnapshot(
+            sdkInt = Build.VERSION.SDK_INT,
+            exactAlarmGranted = ShiftAlarmScheduler.canScheduleExactAlarms(context),
+            notificationsEnabled = notificationsEnabled,
+            runtimePostNotificationsGranted = runtimePostNotificationsGranted,
+            notificationChannelBlocked = channelBlocked,
+            fullScreenIntentGranted = ShiftAlarmScheduler.canShowFullScreenAlarms(context),
+        )
+    }
+
+    fun disableAlarmsIfPermissionsMissing() {
+        val targetProfileId = ShiftRepository.activeWorkProfileId
+        val latest = ShiftRepository.smartAlarmsConfigFor(targetProfileId)
+        val allReady = runCatching {
+            allRequiredPermissionsReady(readAlarmPermissionSnapshot())
+        }.getOrDefault(false)
+        if (latest.isGlobalEnabled && !allReady) {
+            ShiftRepository.setSmartAlarmsConfigFor(
+                targetProfileId,
+                latest.copy(isGlobalEnabled = false),
+            )
+            runCatching { ShiftAlarmScheduler.cancelScheduledAlarm(context) }
+            ShiftRepository.notifyDataChanged()
+        }
+    }
+
+    LaunchedEffect(permissionRefreshTick) {
+        if (screen != SettingsSubScreen.SMART_ALARMS) {
+            disableAlarmsIfPermissionsMissing()
+        }
+    }
+
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                if (screen != SettingsSubScreen.SMART_ALARMS) {
+                    disableAlarmsIfPermissionsMissing()
+                }
                 permissionRefreshTick++
             }
         }
@@ -345,6 +404,8 @@ fun SettingsScreen(
                                             mode = if (enabled) targetAutoMode else ReperibilitaMode.MANUALE,
                                         )
                                     }
+                                    messageType = if (enabled) PopupType.SUCCESS else PopupType.INFO
+                                    message = if (enabled) "Reperibilità automatica attivata" else "Reperibilità automatica disattivata"
                                 },
                                 onOpen = {
                                     screen = SettingsSubScreen.REPERIBILITA
@@ -355,9 +416,7 @@ fun SettingsScreen(
                             val activeAlarmRules = alarms.rules.count { it.isEnabled }
                             val alarmPermissionsReady = remember(permissionRefreshTick) {
                                 runCatching {
-                                    ShiftAlarmScheduler.canScheduleExactAlarms(context) &&
-                                        ShiftAlarmScheduler.hasNotificationPermission(context) &&
-                                        ShiftAlarmScheduler.canShowFullScreenAlarms(context)
+                                    allRequiredPermissionsReady(readAlarmPermissionSnapshot())
                                 }.getOrDefault(false)
                             }
                             val alarmsStatus = when {
@@ -385,19 +444,16 @@ fun SettingsScreen(
                                         bellMotion.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
                                         bellMotion.snapTo(0f)
                                     }
-                                    ShiftRepository.setSmartAlarmsConfigFor(
-                                        targetProfileId,
-                                        latest.copy(isGlobalEnabled = enabled),
-                                    )
-                                    ShiftRepository.notifyDataChanged()
                                     if (enabled) {
                                         val allReady = runCatching {
-                                            val exact = ShiftAlarmScheduler.canScheduleExactAlarms(context)
-                                            val notifications = ShiftAlarmScheduler.hasNotificationPermission(context)
-                                            val fullScreen = ShiftAlarmScheduler.canShowFullScreenAlarms(context)
-                                            exact && notifications && fullScreen
+                                            allRequiredPermissionsReady(readAlarmPermissionSnapshot())
                                         }.getOrDefault(false)
                                         if (allReady) {
+                                            ShiftRepository.setSmartAlarmsConfigFor(
+                                                targetProfileId,
+                                                latest.copy(isGlobalEnabled = true),
+                                            )
+                                            ShiftRepository.notifyDataChanged()
                                             runCatching { ShiftAlarmScheduler.scheduleNextAlarm(context) }
                                             messageType = PopupType.SUCCESS
                                             message = "Sveglie automatiche attive"
@@ -406,7 +462,14 @@ fun SettingsScreen(
                                             screen = SettingsSubScreen.SMART_ALARMS
                                         }
                                     } else {
+                                        ShiftRepository.setSmartAlarmsConfigFor(
+                                            targetProfileId,
+                                            latest.copy(isGlobalEnabled = false),
+                                        )
+                                        ShiftRepository.notifyDataChanged()
                                         runCatching { ShiftAlarmScheduler.cancelScheduledAlarm(context) }
+                                        messageType = PopupType.INFO
+                                        message = "Sveglie automatiche disattivate"
                                     }
                                 },
                                 onOpen = {

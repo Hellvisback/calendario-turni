@@ -96,7 +96,7 @@ fun MainScreen() {
         var loadWarning by remember { mutableStateOf(com.turni.calendario.repository.LocalDatabaseStore.loadError) }
         com.turni.calendario.ui.components.AnimatedStatusPopup(message=loadWarning,
             type=com.turni.calendario.ui.components.PopupType.ERROR,onDismiss={loadWarning=null},
-            modifier=Modifier.align(Alignment.TopCenter).statusBarsPadding())
+            modifier=Modifier.align(Alignment.TopCenter))
         MainDockVisibility(visible = { (route == "calendar" || route == "report" || (route=="altro"&&!subScreen)) && !editMode.value },
             enter = slideInVertically(spring(.92f, 380f)) { it } + fadeIn(tween(220)),
             exit = slideOutVertically(spring(1f, 520f)) { it } + fadeOut(tween(160)),
