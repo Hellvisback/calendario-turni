@@ -73,6 +73,7 @@ fun FirstRunScreen() {
 @Composable
 internal fun ClassicFirstRunScreen(onSwitchToDynamic: () -> Unit = {}) {
     val context=LocalContext.current
+    val layout=rememberTurniLayoutMetrics()
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
     val step=FirstRunStore.step
@@ -131,12 +132,15 @@ internal fun ClassicFirstRunScreen(onSwitchToDynamic: () -> Unit = {}) {
                 }
                 Column(
                     Modifier
-                        .align(Alignment.TopCenter)
-                        .widthIn(max=680.dp)
-                        .fillMaxWidth()
-                        .fillMaxHeight()
-                        .padding(horizontal=20.dp,vertical=8.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = if (layout.isTabletLandscape) 32.dp else 20.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val bodyCapModifier = if (layout.isTabletLandscape) {
+                        Modifier.widthIn(max = 960.dp).fillMaxWidth()
+                    } else {
+                        Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                    }
                     Row(Modifier.fillMaxWidth().heightIn(min=42.dp),verticalAlignment=Alignment.CenterVertically) {
                         if(step>0)Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(ObsidianSurface).bouncyClickable(!finishing) {FirstRunStore.goTo(context,step-1)},contentAlignment=Alignment.Center) {SiteIcon("arrow-left","Indietro",Modifier.size(22.dp))}
                         else SiteIcon("calendar",null,Modifier.size(28.dp),BrandInk)
@@ -158,14 +162,14 @@ internal fun ClassicFirstRunScreen(onSwitchToDynamic: () -> Unit = {}) {
                             Text("Dinamica", color = BrandInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
-                    if(step>0)Row(Modifier.fillMaxWidth().padding(top=10.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    if(step>0)Row(bodyCapModifier.padding(top=10.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                         repeat(lastStep) { index -> val color by animateColorAsState(if(index<step)ObsidianPrimary else ObsidianSurfaceContainer,spring(stiffness=350f))
                             Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(3.dp)).background(color))
                         }
                     }
                     val scroll=rememberScrollState()
                     LaunchedEffect(step){scroll.scrollTo(0)}
-                    Column(Modifier.weight(1f).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Column(bodyCapModifier.weight(1f).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         AnimatedContent(step,transitionSpec={val direction=if(targetState>initialState)1 else -1;fadeIn(spring(stiffness=380f))+slideInHorizontally(spring(.95f,380f)){direction*it/14} togetherWith fadeOut(tween(110)) using null}) { current ->
                             Column(verticalArrangement=Arrangement.spacedBy(if(current==1||current==3)8.dp else 10.dp)) {
                                 when(current) {
@@ -260,30 +264,34 @@ internal fun ClassicFirstRunScreen(onSwitchToDynamic: () -> Unit = {}) {
                         Spacer(Modifier.height(6.dp))
                     }
                     if(step==0) {
-                        Spacer(Modifier.height(8.dp))
-                        CloudButton("Inizia","arrow-right",{FirstRunStore.goTo(context,1)})
-                        Spacer(Modifier.height(8.dp))
-                        CloudButton("Hai già un account? Accedi","users",{page="restore"},secondary=true)
+                        Column(bodyCapModifier) {
+                            Spacer(Modifier.height(8.dp))
+                            CloudButton("Inizia","arrow-right",{FirstRunStore.goTo(context,1)})
+                            Spacer(Modifier.height(8.dp))
+                            CloudButton("Hai già un account? Accedi","users",{page="restore"},secondary=true)
+                        }
                     }
                     if(step>0) {
-                        Spacer(Modifier.height(8.dp))
-                        CloudButton(if(finishing)"Salvataggio…" else if(step==lastStep)"Apri il mio calendario" else "Continua",if(step==lastStep)"check" else "arrow-right",{
-                            if(!finishing) {
-                                finishing=true
-                                focus.clearFocus();keyboard?.hide()
-                                scope.launch {
-                                    try {
-                                        if(step==2)persistWorkName()
-                                        LocalDatabaseStore.awaitCurrentSave()
-                                        if(step==lastStep)FirstRunStore.complete(context)else FirstRunStore.goTo(context,step+1)
-                                    } catch(e:TimeoutCancellationException){feedback=ActionFeedback("Salvataggio locale non completato: riprova tra poco",true)}
-                                    catch(e:CancellationException){throw e}
-                                    catch(e:Exception){feedback=ActionFeedback("Salvataggio locale non completato: riprova tra poco",true)}
-                                    finally{finishing=false}
+                        Column(bodyCapModifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(8.dp))
+                            CloudButton(if(finishing)"Salvataggio…" else if(step==lastStep)"Apri il mio calendario" else "Continua",if(step==lastStep)"check" else "arrow-right",{
+                                if(!finishing) {
+                                    finishing=true
+                                    focus.clearFocus();keyboard?.hide()
+                                    scope.launch {
+                                        try {
+                                            if(step==2)persistWorkName()
+                                            LocalDatabaseStore.awaitCurrentSave()
+                                            if(step==lastStep)FirstRunStore.complete(context)else FirstRunStore.goTo(context,step+1)
+                                        } catch(e:TimeoutCancellationException){feedback=ActionFeedback("Salvataggio locale non completato: riprova tra poco",true)}
+                                        catch(e:CancellationException){throw e}
+                                        catch(e:Exception){feedback=ActionFeedback("Salvataggio locale non completato: riprova tra poco",true)}
+                                        finally{finishing=false}
+                                    }
                                 }
-                            }
-                        },enabled=!finishing&&(step!=2||name.isNotBlank()))
-                        Text("Puoi cambiare queste scelte in qualsiasi momento",color=TextSecondary,fontSize=10.sp,modifier=Modifier.align(Alignment.CenterHorizontally).padding(top=6.dp,bottom=2.dp))
+                            },enabled=!finishing&&(step!=2||name.isNotBlank()))
+                            Text("Puoi cambiare queste scelte in qualsiasi momento",color=TextSecondary,fontSize=10.sp,modifier=Modifier.padding(top=6.dp,bottom=2.dp))
+                        }
                     }
                 }
                 MagicalActionFeedbackHUD(feedback,{feedback=null},Modifier.align(Alignment.TopCenter))

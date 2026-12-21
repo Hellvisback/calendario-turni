@@ -96,11 +96,12 @@ fun ReportScreen(
     val layout = rememberTurniLayoutMetrics()
     val screenWidthDp = layout.screenWidthDp.dp
     val pickerWidth = minOf(280, layout.screenWidthDp - 32).dp
-    val constrainedContent = layout.isTablet || layout.isLandscapePhone
-    val contentWidthDp = if (constrainedContent) minOf(layout.screenWidthDp.toFloat(), 780f).dp else screenWidthDp
-    val contentStartDp = ((screenWidthDp - contentWidthDp) / 2f).coerceAtLeast(0.dp)
-    val leftPickerX = contentStartDp + if (layout.isCompactWidth) 12.dp else 16.dp
-    val rightPickerX = (contentStartDp + contentWidthDp - pickerWidth - if (layout.isCompactWidth) 12.dp else 16.dp).coerceAtLeast(leftPickerX)
+    val availableWidthDp = if (layout.isTabletLandscape) (layout.screenWidthDp - 88).coerceAtLeast(320).dp else screenWidthDp
+    val constrainedContent = !layout.isTabletLandscape && (layout.isTablet || layout.isLandscapePhone)
+    val contentWidthDp = if (constrainedContent) minOf(layout.screenWidthDp.toFloat(), 780f).dp else availableWidthDp
+    val contentStartDp = ((availableWidthDp - contentWidthDp) / 2f).coerceAtLeast(0.dp)
+    val leftPickerX = contentStartDp + if (layout.isTabletLandscape) 4.dp else if (layout.isCompactWidth) 12.dp else 16.dp
+    val rightPickerX = (contentStartDp + contentWidthDp - pickerWidth - if (layout.isTabletLandscape) 22.dp else if (layout.isCompactWidth) 12.dp else 16.dp).coerceAtLeast(leftPickerX)
     val pickerX = remember { Animatable(leftPickerX, Dp.VectorConverter) }
     var wasPickingOpen by remember { mutableStateOf(false) }
     LaunchedEffect(picking, pickerField, rightPickerX) {
@@ -219,25 +220,13 @@ fun ReportScreen(
         (if(hasOnCallCard) listOf("oncall") else emptyList()) +
         (if(hasAvailabilityCard) listOf("availability") else emptyList())
     val shapePlan = remember(shapeKeys) { reportShapePlan(shapeKeys) }
-    Box(Modifier.fillMaxSize().background(ObsidianBackground).onGloballyPositioned { rootTop=it.boundsInRoot().top }) {
-    LazyColumn(
-        Modifier
-            .align(Alignment.TopCenter)
-            .then(if (constrainedContent) Modifier.widthIn(max = 780.dp) else Modifier)
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .statusBarsPadding()
-            .padding(horizontal = if (layout.isCompactWidth) 12.dp else 16.dp)
-    ) {
-        item("period-controls") {
-        Column {
-        Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=14.dp).heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("Statistiche",Modifier.weight(1f).padding(start=4.dp),color=reportInk,fontSize=23.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.6).sp)
-            Surface(shape=RoundedCornerShape(14.dp),color=ObsidianSurface,modifier=Modifier.size(40.dp)) {
-                Box(Modifier.bouncyClickable(onClick=onOpenSettings),contentAlignment=Alignment.Center) { SiteIcon("settings","Impostazioni",Modifier.size(21.dp),tint=reportInk) }
-            }
-        }
-        ReportSegments(mode) { mode=it; picking=null }
+    val periodDays = (java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt() + 1).coerceAtLeast(1)
+    val gridCards: List<String> = buildList {
+        metrics.forEachIndexed { idx, _ -> add("m:$idx") }
+        if (hasOnCallCard) add("oncall")
+        if (hasAvailabilityCard) add("availability")
+    }
+    val periodControlsContent: @Composable () -> Unit = {
         AnimatedVisibility(mode==ReportPeriodMode.PERSONALIZZATO,enter=expandVertically(spring())+fadeIn(),exit=shrinkVertically(spring())+fadeOut()) {
             Column(Modifier.padding(bottom=8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top=12.dp).onGloballyPositioned { dateBottom=it.boundsInRoot().bottom-rootTop+6*density.density },horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -306,28 +295,248 @@ fun ReportScreen(
                 ReportIconButton("chevron-right","Periodo successivo") { if(mode==ReportPeriodMode.ANNO)year++ else month=month.plusMonths(1) }
             }
         }
+    }
+    val heroCardContent: @Composable () -> Unit = {
+        ReportHero(
+            hours = stats.totalHours,
+            days = stats.workedDays,
+            assignments = assignments.size,
+            overtime = stats.totalOvertimeHours,
+            permission = stats.totalPermissionHours,
+            metrics = metrics,
+            periodDays = periodDays,
+            animation = progress,
+            active = active,
+            ready = computedStats != null,
+            periodKey = periodKey,
+            onCallCallouts = stats.countOnCallCallouts,
+            onCallOvertime = stats.onCallOvertimeHours,
+            availabilityCallouts = stats.countAvailabilityCallouts,
+            availabilityOvertime = stats.availabilityOvertimeHours
+        )
+    }
+    val metricRowContent: @Composable (List<String>, Int, Int) -> Unit = { row, rowIndex, metricsPerRow ->
+        Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            row.forEachIndexed { column, cardKey ->
+                val globalIndex = rowIndex * metricsPerRow + column
+                val shape = shapePlan.getOrElse(globalIndex) { shapePlan.last() }
+                when {
+                    cardKey.startsWith("m:") -> {
+                        val metric = metrics[cardKey.removePrefix("m:").toInt()]
+                        key(metric.definition.id) {
+                            ReportMetric(
+                                metric.definition.name,
+                                metric.definition.color,
+                                metric.count,
+                                metric.hours,
+                                metric.definition.isAllDay && metric.hours == 0f,
+                                shape,
+                                globalIndex,
+                                progress,
+                                Modifier.weight(1f),
+                                definitionId = metric.definition.id,
+                            )
+                        }
+                    }
+                    cardKey == "oncall" -> {
+                        key("oncall") {
+                            ReportMetric(
+                                "Reperibilità",
+                                ColorReperibilita,
+                                stats.countReperibilita,
+                                0f,
+                                false,
+                                shape,
+                                globalIndex,
+                                progress,
+                                Modifier.weight(1f),
+                                onCall = true,
+                                onCallCallouts = stats.countOnCallCallouts,
+                            )
+                        }
+                    }
+                    cardKey == "availability" -> {
+                        key("availability") {
+                            ReportMetric(
+                                "Disponibilità",
+                                Color(currentTurniPalette.success.ink),
+                                stats.countAvailabilityCallouts,
+                                stats.availabilityOvertimeHours,
+                                false,
+                                shape,
+                                globalIndex,
+                                progress,
+                                Modifier.weight(1f),
+                                availability = true,
+                                availabilityOvertime = stats.availabilityOvertimeHours,
+                            )
+                        }
+                    }
+                }
+            }
+            repeat(metricsPerRow - row.size) {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+    val emptyModelsCard: @Composable () -> Unit = {
+        Surface(shape = RoundedCornerShape(20.dp), color = ObsidianSurface, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(ObsidianPrimaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SiteIcon("layers", null, Modifier.size(21.dp), tint = BrandInk)
+                }
+                Text(
+                    text = "Nessun modello di turno configurato",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = reportInk,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "Crea i tuoi primi modelli di turno per \"${ShiftRepository.activeWorkProfile.name}\" nella scheda Turni e inizia a registrarli nel calendario per vedere le statistiche.",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = reportMuted,
+                    textAlign = TextAlign.Center,
+                )
+                if (onOpenTurni != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ObsidianPrimary,
+                        modifier = Modifier.padding(top = 4.dp).bouncyClickable(onClick = onOpenTurni),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SiteIcon("plus", null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                            Text(
+                                text = "Crea modelli di turno",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val emptyPeriodCard: @Composable () -> Unit = {
+        Surface(shape=RoundedCornerShape(18.dp),color=ObsidianSurface,modifier=Modifier.fillMaxWidth()) {
+            Text("Nessun turno nel periodo selezionato",Modifier.fillMaxWidth().padding(20.dp),fontSize=12.sp,color=reportMuted,textAlign=TextAlign.Center)
+        }
+    }
+    val workHeadingCard: @Composable () -> Unit = {
+        Surface(shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),color=ObsidianSurface,modifier=Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(start=14.dp,end=14.dp,top=16.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text("Per lavoro",Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Bold,color=reportInk)
+                Text("${profiles.size} profili",fontSize=10.sp,color=reportMuted)
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(ObsidianBackground).onGloballyPositioned { rootTop=it.boundsInRoot().top }) {
+    if (layout.isTabletLandscape) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(start = 4.dp, end = 22.dp, top = 8.dp, bottom = 14.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 44.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text("Statistiche", Modifier.weight(1f).padding(start = 4.dp), color = reportInk, fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp)
+                Box(Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
+                    ReportSegments(mode) { mode = it; picking = null }
+                }
+                Surface(shape = RoundedCornerShape(14.dp), color = ObsidianSurface, modifier = Modifier.size(40.dp)) {
+                    Box(Modifier.bouncyClickable(onClick = onOpenSettings), contentAlignment = Alignment.Center) {
+                        SiteIcon("settings", "Impostazioni", Modifier.size(21.dp), tint = reportInk)
+                    }
+                }
+            }
+            periodControlsContent()
+            Row(
+                Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(
+                    Modifier
+                        .weight(0.43f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    heroCardContent()
+                    if (profiles.size > 1) {
+                        Text(
+                            "I giorni lavorati del resoconto sono date uniche, anche con più lavori nello stesso giorno.",
+                            Modifier.padding(horizontal = 5.dp, vertical = 10.dp),
+                            fontSize = 11.sp, lineHeight = 18.sp, color = reportMuted,
+                        )
+                    } else {
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    workHeadingCard()
+                    workSummaries.forEachIndexed { index, summary ->
+                        ReportWorkSection(summary, index, workSummaries.lastIndex, ShiftRepository.activeWorkProfileId, progress)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                val metricsPerRow = when {
+                    density.fontScale > 1.3f -> 1
+                    gridCards.size >= 5 -> 3
+                    else -> 2
+                }
+                val metricRows = gridCards.chunked(metricsPerRow)
+                LazyColumn(Modifier.weight(0.57f).fillMaxHeight()) {
+                    items(metricRows.size, key = { "tablet-metrics:$periodKey:$it" }) { rowIndex ->
+                        metricRowContent(metricRows[rowIndex], rowIndex, metricsPerRow)
+                    }
+                    if (activeDefinitions.isEmpty() && metrics.isEmpty() && !hasOnCallCard && !hasAvailabilityCard) {
+                        item("tablet-empty-models") { emptyModelsCard() }
+                    } else if (metrics.isEmpty() && !hasOnCallCard && !hasAvailabilityCard) {
+                        item("tablet-empty") { emptyPeriodCard() }
+                    }
+                    if (dayTags.isNotEmpty()) dayTagReport(tagMetrics, periodKey, onOpenDate)
+                    item("tablet-bottom") { Spacer(Modifier.height(16.dp)) }
+                }
+            }
+        }
+    } else {
+    LazyColumn(
+        Modifier
+            .align(Alignment.TopCenter)
+            .then(if (constrainedContent) Modifier.widthIn(max = 780.dp) else Modifier)
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .statusBarsPadding()
+            .padding(horizontal = if (layout.isCompactWidth) 12.dp else 16.dp)
+    ) {
+        item("period-controls") {
+        Column {
+        Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=14.dp).heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text("Statistiche",Modifier.weight(1f).padding(start=4.dp),color=reportInk,fontSize=23.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.6).sp)
+            Surface(shape=RoundedCornerShape(14.dp),color=ObsidianSurface,modifier=Modifier.size(40.dp)) {
+                Box(Modifier.bouncyClickable(onClick=onOpenSettings),contentAlignment=Alignment.Center) { SiteIcon("settings","Impostazioni",Modifier.size(21.dp),tint=reportInk) }
+            }
+        }
+        ReportSegments(mode) { mode=it; picking=null }
+        periodControlsContent()
         }
         }
-        item("hero:$periodKey") {
-            val periodDays = (java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt() + 1).coerceAtLeast(1)
-            ReportHero(
-                hours = stats.totalHours,
-                days = stats.workedDays,
-                assignments = assignments.size,
-                overtime = stats.totalOvertimeHours,
-                permission = stats.totalPermissionHours,
-                metrics = metrics,
-                periodDays = periodDays,
-                animation = progress,
-                active = active,
-                ready = computedStats != null,
-                periodKey = periodKey,
-                onCallCallouts = stats.countOnCallCallouts,
-                onCallOvertime = stats.onCallOvertimeHours,
-                availabilityCallouts = stats.countAvailabilityCallouts,
-                availabilityOvertime = stats.availabilityOvertimeHours
-            )
-        }
+        item("hero:$periodKey") { heroCardContent() }
         item("hero-gap") { Spacer(Modifier.height(12.dp)) }
         val metricsPerRow = when {
             density.fontScale > 1.3f -> 1
@@ -335,131 +544,14 @@ fun ReportScreen(
             layout.screenWidthDp >= 600 -> 3
             else -> 2
         }
-        val gridCards: List<String> = buildList {
-            metrics.forEachIndexed { idx, _ -> add("m:$idx") }
-            if (hasOnCallCard) add("oncall")
-            if (hasAvailabilityCard) add("availability")
-        }
         val metricRows = gridCards.chunked(metricsPerRow)
         items(metricRows.size, key = { "metrics:$periodKey:$it" }) { rowIndex ->
-            val row = metricRows[rowIndex]
-            Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                row.forEachIndexed { column, cardKey ->
-                    val globalIndex = rowIndex * metricsPerRow + column
-                    val shape = shapePlan.getOrElse(globalIndex) { shapePlan.last() }
-                    when {
-                        cardKey.startsWith("m:") -> {
-                            val metric = metrics[cardKey.removePrefix("m:").toInt()]
-                            key(metric.definition.id) {
-                                ReportMetric(
-                                    metric.definition.name,
-                                    metric.definition.color,
-                                    metric.count,
-                                    metric.hours,
-                                    metric.definition.isAllDay && metric.hours == 0f,
-                                    shape,
-                                    globalIndex,
-                                    progress,
-                                    Modifier.weight(1f),
-                                    definitionId = metric.definition.id,
-                                )
-                            }
-                        }
-                        cardKey == "oncall" -> {
-                            key("oncall") {
-                                ReportMetric(
-                                    "Reperibilità",
-                                    ColorReperibilita,
-                                    stats.countReperibilita,
-                                    0f,
-                                    false,
-                                    shape,
-                                    globalIndex,
-                                    progress,
-                                    Modifier.weight(1f),
-                                    onCall = true,
-                                    onCallCallouts = stats.countOnCallCallouts,
-                                )
-                            }
-                        }
-                        cardKey == "availability" -> {
-                            key("availability") {
-                                ReportMetric(
-                                    "Disponibilità",
-                                    Color(currentTurniPalette.success.ink),
-                                    stats.countAvailabilityCallouts,
-                                    stats.availabilityOvertimeHours,
-                                    false,
-                                    shape,
-                                    globalIndex,
-                                    progress,
-                                    Modifier.weight(1f),
-                                    availability = true,
-                                    availabilityOvertime = stats.availabilityOvertimeHours,
-                                )
-                            }
-                        }
-                    }
-                }
-                repeat(metricsPerRow - row.size) {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
+            metricRowContent(metricRows[rowIndex], rowIndex, metricsPerRow)
         }
         if (activeDefinitions.isEmpty() && metrics.isEmpty() && !hasOnCallCard && !hasAvailabilityCard) item("empty-models") {
-            Surface(shape = RoundedCornerShape(20.dp), color = ObsidianSurface, modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(ObsidianPrimaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SiteIcon("layers", null, Modifier.size(21.dp), tint = BrandInk)
-                    }
-                    Text(
-                        text = "Nessun modello di turno configurato",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = reportInk,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = "Crea i tuoi primi modelli di turno per \"${ShiftRepository.activeWorkProfile.name}\" nella scheda Turni e inizia a registrarli nel calendario per vedere le statistiche.",
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = reportMuted,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (onOpenTurni != null) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = ObsidianPrimary,
-                            modifier = Modifier.padding(top = 4.dp).bouncyClickable(onClick = onOpenTurni),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                SiteIcon("plus", null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                                Text(
-                                    text = "Crea modelli di turno",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            emptyModelsCard()
         } else if (metrics.isEmpty() && !hasOnCallCard && !hasAvailabilityCard) item("empty") {
-            Surface(shape=RoundedCornerShape(18.dp),color=ObsidianSurface) {
-                Text("Nessun turno nel periodo selezionato",Modifier.fillMaxWidth().padding(20.dp),fontSize=12.sp,color=reportMuted,textAlign=TextAlign.Center)
-            }
+            emptyPeriodCard()
         }
         if(profiles.size>1) item("work-note") {
             Text("I giorni lavorati del resoconto sono date uniche, anche con più lavori nello stesso giorno.",
@@ -467,18 +559,14 @@ fun ReportScreen(
         }
         item("work-heading") {
             Spacer(Modifier.height(4.dp))
-            Surface(shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),color=ObsidianSurface,modifier=Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(start=14.dp,end=14.dp,top=16.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("Per lavoro",Modifier.weight(1f),fontSize=16.sp,fontWeight=FontWeight.Bold,color=reportInk)
-                    Text("${profiles.size} profili",fontSize=10.sp,color=reportMuted)
-                }
-            }
+            workHeadingCard()
         }
         itemsIndexed(workSummaries,key={_,summary -> "work:${summary.profile.id}"}) { index,summary ->
             ReportWorkSection(summary,index,workSummaries.lastIndex,ShiftRepository.activeWorkProfileId,progress)
         }
         if(dayTags.isNotEmpty())dayTagReport(tagMetrics,periodKey,onOpenDate)
         item("dock-clearance") { Spacer(Modifier.height(if (layout.isLandscapePhone) 98.dp else 118.dp)) }
+    }
     }
     AnimatedVisibility(picking!=null,modifier=Modifier.zIndex(10f).offset { IntOffset(pickerX.value.roundToPx(),dateBottom.roundToInt()) }.width(pickerWidth),
         enter=fadeIn(tween(260))+scaleIn(tween(420,easing=CubicBezierEasing(.16f,1f,.3f,1f)),initialScale=.32f,transformOrigin=TransformOrigin(if(pickerField==0).25f else .75f,0f))+slideInVertically(tween(380)){ -it/6 },

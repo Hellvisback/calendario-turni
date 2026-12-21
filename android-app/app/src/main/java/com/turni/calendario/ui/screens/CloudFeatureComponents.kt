@@ -147,6 +147,7 @@ import com.turni.calendario.ui.theme.contrastRatio
 import com.turni.calendario.ui.theme.currentTurniPalette
 import com.turni.calendario.ui.theme.readableChartTint
 import com.turni.calendario.ui.theme.readableInk
+import com.turni.calendario.ui.theme.rememberTurniLayoutMetrics
 import com.turni.calendario.ui.theme.shiftChartColor
 import com.turni.calendario.ui.theme.shiftColorStyle
 import kotlinx.coroutines.CoroutineScope
@@ -518,6 +519,9 @@ internal fun CloudFeatureScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
+    val layout = rememberTurniLayoutMetrics()
+    val contentMaxWidth = if (layout.isTabletLandscape) 960.dp else 720.dp
+    val horizontalPad = if (layout.isTabletLandscape) 24.dp else 16.dp
     val scroll = rememberScrollState()
     LaunchedEffect(scrollResetKey) {
         if (scrollable) {
@@ -534,14 +538,14 @@ internal fun CloudFeatureScaffold(
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .widthIn(max = 720.dp)
+                .widthIn(max = contentMaxWidth)
                 .fillMaxWidth()
                 .fillMaxHeight(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = horizontalPad)
                     .padding(top = 8.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -590,7 +594,7 @@ internal fun CloudFeatureScaffold(
                 .weight(1f)
                 .fillMaxWidth()
                 .let { if (scrollable) it.verticalScroll(scroll) else it }
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = horizontalPad)
 
             Column(
                 modifier = bodyModifier,
@@ -608,7 +612,7 @@ internal fun CloudFeatureScaffold(
                         .fillMaxWidth()
                         .background(ObsidianBackground)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = horizontalPad, vertical = 12.dp),
                 ) {
                     bottomBar()
                 }

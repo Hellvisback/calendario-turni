@@ -3,7 +3,9 @@ package com.turni.calendario.ui.components
 import android.content.Context
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -185,6 +187,171 @@ fun TurniDock(
         }
     }
 }
+@Composable
+fun TurniNavRail(
+    calendarSelected: Boolean,
+    statisticsSelected: Boolean,
+    editModeActive: Boolean,
+    modelsSelected: Boolean,
+    settingsSelected: Boolean,
+    onCalendar: () -> Unit,
+    onStatistics: () -> Unit,
+    onEdit: () -> Unit,
+    onModels: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primarySelected = calendarSelected || statisticsSelected
+    val indicatorOffset by animateDpAsState(
+        targetValue = if (calendarSelected) 0.dp else 56.dp,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f),
+        label = "railPrimaryIndicator",
+    )
+    val primaryAlpha by animateFloatAsState(
+        targetValue = if (primarySelected) 1f else 0f,
+        animationSpec = tween(220),
+        label = "railPrimaryAlpha",
+    )
+    Column(
+        modifier = modifier
+            .width(88.dp)
+            .fillMaxHeight()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(64.dp)
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(DockBody)
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Box(
+                    Modifier
+                        .offset { IntOffset(0, indicatorOffset.roundToPx()) }
+                        .size(52.dp)
+                        .graphicsLayer { alpha = primaryAlpha }
+                        .clip(CircleShape)
+                        .background(DockSelected),
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    RailAction(
+                        name = "calendar",
+                        label = "Calendario",
+                        selected = calendarSelected,
+                        onClick = onCalendar,
+                        modifier = Modifier.size(52.dp),
+                    )
+                    RailAction(
+                        name = "report",
+                        label = "Statistiche",
+                        selected = statisticsSelected,
+                        onClick = onStatistics,
+                        modifier = Modifier.size(52.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .width(64.dp)
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(DockBody)
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                RailAction(
+                    name = "edit",
+                    label = "Modifica turni",
+                    selected = editModeActive,
+                    onClick = onEdit,
+                    showSelectedCircle = true,
+                    modifier = Modifier.size(52.dp),
+                )
+                RailAction(
+                    name = "clock",
+                    label = "Turni e lavori",
+                    selected = modelsSelected,
+                    onClick = onModels,
+                    showSelectedCircle = true,
+                    modifier = Modifier.size(52.dp),
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(DockBody),
+            contentAlignment = Alignment.Center,
+        ) {
+            RailAction(
+                name = "settings",
+                label = "Impostazioni",
+                selected = settingsSelected,
+                onClick = onSettings,
+                showSelectedCircle = true,
+                modifier = Modifier.size(52.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RailAction(
+    name: String,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    showSelectedCircle: Boolean = false,
+) {
+    val motion = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val circleAlpha by animateFloatAsState(
+        targetValue = if (showSelectedCircle && selected) 1f else 0f,
+        animationSpec = tween(220),
+        label = "railActionCircle",
+    )
+    Box(
+        modifier
+            .clip(CircleShape)
+            .bouncyClickable {
+                scope.launch {
+                    motion.stop()
+                    motion.snapTo(0f)
+                    motion.animateTo(1f, tween(if (name == "clock") 760 else 720, easing = FastOutSlowInEasing))
+                    motion.snapTo(0f)
+                }
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (showSelectedCircle) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = circleAlpha }
+                    .clip(CircleShape)
+                    .background(DockSelected),
+            )
+        }
+        SiteIconMotion(name, label, Modifier.size(23.dp), if (selected) DockOnSelected else DockInk) { motion.value }
+    }
+}
+
 @Composable
 private fun DockAction(
     name:String,

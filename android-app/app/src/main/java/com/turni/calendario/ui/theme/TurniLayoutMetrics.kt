@@ -15,6 +15,8 @@ data class TurniLayoutMetrics(
     val isCompactWidth: Boolean,
     val isTablet: Boolean,
     val isLandscapePhone: Boolean,
+    val isTabletLandscape: Boolean,
+    val isTabletPortrait: Boolean,
     val contentMaxWidth: Dp,
 )
 
@@ -27,6 +29,8 @@ fun rememberTurniLayoutMetrics(): TurniLayoutMetrics {
         val isCompactWidth = widthDp <= 380
         val isTablet = widthDp >= 600 && heightDp >= 500
         val isLandscapePhone = widthDp > heightDp && heightDp < 500
+        val isTabletLandscape = isTablet && widthDp >= 840 && widthDp > heightDp
+        val isTabletPortrait = isTablet && !isTabletLandscape
         val contentMaxWidth = when {
             isTablet -> 760.dp
             isLandscapePhone -> 680.dp
@@ -38,6 +42,8 @@ fun rememberTurniLayoutMetrics(): TurniLayoutMetrics {
             isCompactWidth = isCompactWidth,
             isTablet = isTablet,
             isLandscapePhone = isLandscapePhone,
+            isTabletLandscape = isTabletLandscape,
+            isTabletPortrait = isTabletPortrait,
             contentMaxWidth = contentMaxWidth,
         )
     }

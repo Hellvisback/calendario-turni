@@ -73,7 +73,7 @@ fun monthSwipeDirection(distance:Float,velocity:Float,width:Float,density:Float)
 }
 
 @Composable
-fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={},editRequest:Int=0,onOpenSettings:()->Unit={},onNavigateToTurni:(Int)->Unit={}) {
+fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={},editRequest:Int=0,onOpenSettings:()->Unit={},onNavigateToTurni:(Int)->Unit={},toggleEditOnRequest:Boolean=false) {
     var monthKey by rememberSaveable{mutableStateOf(YearMonth.now().toString())}
     val month=remember(monthKey){YearMonth.parse(monthKey)}
     val todayMonth=YearMonth.now()
@@ -108,8 +108,9 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
     var width by remember{mutableStateOf(1f)}
     var dragging by remember{mutableStateOf(false)}
     val density=LocalDensity.current.density
-    LaunchedEffect(editRequest){if(editRequest>0){if(!editing){editSession+=1L;paintRequest=null};editing=true;selectedDate=null}}
+    val layout = rememberTurniLayoutMetrics()
     fun closeEditor(){editing=false;paintRequest=null;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null}
+    LaunchedEffect(editRequest){if(editRequest>0){if(toggleEditOnRequest&&editing){closeEditor()}else{if(!editing){editSession+=1L;paintRequest=null};editing=true;selectedDate=null}}}
     LaunchedEffect(com.turni.calendario.widget.WidgetUpdateManager.openCalendarRequest){
         if(com.turni.calendario.widget.WidgetUpdateManager.openCalendarRequest>0){
             selectedDate=null
@@ -149,7 +150,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
             lastBrushProfileId = currentProfileId
         }
     }
-    BackHandler(active&&(editing||selectedDate!=null||workMenu)){when{workMenu->{workMenu=false;lastWorkMenuDismissMs=SystemClock.uptimeMillis()};selectedDate!=null->selectedDate=null;eraseAnchor!=null->{eraseAnchor=null;feedback=null};bellAnchor!=null->{bellAnchor=null;feedback=null};rangeGesture!=null->{rangeGesture=null;anchor=null;rangeEnd=null;feedback=null};else->closeEditor()}}
+    BackHandler(active&&(editing||(!layout.isTabletLandscape&&selectedDate!=null)||workMenu)){when{workMenu->{workMenu=false;lastWorkMenuDismissMs=SystemClock.uptimeMillis()};!layout.isTabletLandscape&&selectedDate!=null->selectedDate=null;eraseAnchor!=null->{eraseAnchor=null;feedback=null};bellAnchor!=null->{bellAnchor=null;feedback=null};rangeGesture!=null->{rangeGesture=null;anchor=null;rangeEnd=null;feedback=null};else->closeEditor()}}
     fun changeMonth(direction:Int){
         motion?.cancel()
         if(direction!=0)Snapshot.withMutableSnapshot {
@@ -241,28 +242,25 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
             }
         }
     }
-    val layout = rememberTurniLayoutMetrics()
+    val isTabletLandscape = layout.isTabletLandscape
     val horizontalPad = when {
+        layout.isTabletPortrait -> 16.dp
         layout.isTablet -> 20.dp
         layout.isCompactWidth -> 6.dp
         else -> 8.dp
     }
     val topBarHeight = if (layout.isLandscapePhone) 44.dp else 56.dp
     val weekdayHeaderHeight = if (layout.isLandscapePhone) 22.dp else 28.dp
-    val gridBottomPadding = if (layout.isLandscapePhone) 52.dp else 62.dp
-    val calendarMaxWidth = if (layout.isTablet) 920.dp else Dp.Unspecified
+    val gridBottomPadding = when {
+        isTabletLandscape -> 0.dp
+        layout.isLandscapePhone -> 52.dp
+        else -> 62.dp
+    }
+    val calendarMaxWidth = Dp.Unspecified
     val minLandscapeWeekHeight = 94.dp
-    Box(Modifier.fillMaxSize().background(ObsidianBackground)) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal=horizontalPad),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                Modifier
-                    .then(if (calendarMaxWidth != Dp.Unspecified) Modifier.widthIn(max = calendarMaxWidth) else Modifier)
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
+    val displayedSelection = if (isTabletLandscape) (if (editing) null else (selectedDate ?: lastDate)) else selectedDate
+    val editBottomInset = if (isTabletLandscape) 0.dp else 136.dp
+    val editHeaderContent: @Composable () -> Unit = {
             Row(Modifier.fillMaxWidth().height(topBarHeight),verticalAlignment=Alignment.CenterVertically) {
                 Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={changeMonth(-1)},modifier=Modifier.size(if(layout.isCompactWidth)30.dp else 32.dp)){SiteIcon("chevron-left","Mese precedente",Modifier.size(21.dp))}
@@ -312,9 +310,23 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                     }
                 }
                 if(!editing){
-                    Row(Modifier.widthIn(max=if(layout.isCompactWidth)118.dp else 132.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.End){
+                    Row(
+                        Modifier.widthIn(max = when {
+                            isTabletLandscape -> 240.dp
+                            layout.isCompactWidth -> 118.dp
+                            else -> 132.dp
+                        }),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                    ) {
                     Box {
-                        Row(Modifier.widthIn(max=if(todayButtonState.currentState||todayButtonState.targetState)(if(layout.isCompactWidth)56.dp else 64.dp) else (if(layout.isCompactWidth)84.dp else 96.dp)).heightIn(min=if(layout.isLandscapePhone)40.dp else 44.dp).bouncyClickable{
+                        val profileMaxW = when {
+                            isTabletLandscape -> 220.dp
+                            todayButtonState.currentState || todayButtonState.targetState -> if (layout.isCompactWidth) 56.dp else 64.dp
+                            layout.isCompactWidth -> 84.dp
+                            else -> 96.dp
+                        }
+                        Row(Modifier.widthIn(max=profileMaxW).heightIn(min=if(layout.isLandscapePhone)40.dp else 44.dp).bouncyClickable{
                             if(!workMenu && SystemClock.uptimeMillis() - lastWorkMenuDismissMs > 260L) {
                                 workMenu = true
                             }
@@ -337,10 +349,14 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                             }
                         )
                     }
-                    IconButton(onClick=onOpenSettings,modifier=Modifier.size(if(layout.isCompactWidth)32.dp else 36.dp)){SiteIcon("settings","Impostazioni",Modifier.size(21.dp))}
+                    if (!isTabletLandscape) {
+                        IconButton(onClick=onOpenSettings,modifier=Modifier.size(if(layout.isCompactWidth)32.dp else 36.dp)){SiteIcon("settings","Impostazioni",Modifier.size(21.dp))}
+                    }
                     }
                 }
             }
+    }
+    val monthGridArea: @Composable ColumnScope.() -> Unit = {
             Box(Modifier.weight(1f).fillMaxWidth().padding(bottom=gridBottomPadding)
                 .clip(RoundedCornerShape(20.dp)).onSizeChanged{width=it.width.toFloat()}
                 .pointerInput(monthKey,editing){
@@ -361,7 +377,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                     val pageMonth = month.plusMonths(delta.toLong())
                     key(pageMonth) {
                     var gridHeightPx by remember { mutableStateOf(0f) }
-                    val gridBottomInsetPx=with(LocalDensity.current){136.dp.toPx()}
+                    val gridBottomInsetPx=with(LocalDensity.current){editBottomInset.toPx()}
                     val weekCount = remember(pageMonth, weekStartMon) {
                         (getMonthGridDays(pageMonth, weekStartMon).size / 7).coerceAtLeast(1)
                     }
@@ -417,7 +433,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                                 val targetHeight = maxOf(maxHeight, minGridHeight)
                                 Box(Modifier.fillMaxSize().verticalScroll(scrollState)) {
                                     NativeMonthGrid(
-                                        pageMonth, selectedDate, editing, effectiveMode, effectiveBrush, rotationId,
+                                        pageMonth, displayedSelection, editing, effectiveMode, effectiveBrush, rotationId,
                                         effectiveAnchor, effectiveRangeEnd,
                                         Modifier.fillMaxWidth().height(targetHeight).onSizeChanged { gridHeightPx = it.height.toFloat() },
                                         paintRequest = paintRequest, editSession = editSession, editProgress = editProgress,
@@ -427,6 +443,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                                         onPreview = { if (editing && mode == CalendarEditMode.RANGE && anchor != null && editTool != "eraser" && editTool != "bell") rangeEnd = it },
                                         longPressEnabled = longPressEnabled,
                                         onLongClick = onLongClickHandler,
+                                        editingBottomInset = editBottomInset,
                                         hatchHeaderOffset = weekdayHeaderHeight,
                                         minWeekHeight = minLandscapeWeekHeight,
                                     )
@@ -434,7 +451,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                             }
                         } else {
                             NativeMonthGrid(
-                                pageMonth, selectedDate, editing, effectiveMode, effectiveBrush, rotationId,
+                                pageMonth, displayedSelection, editing, effectiveMode, effectiveBrush, rotationId,
                                 effectiveAnchor, effectiveRangeEnd,
                                 Modifier.weight(1f).fillMaxWidth().onSizeChanged { gridHeightPx = it.height.toFloat() },
                                 paintRequest = paintRequest, editSession = editSession, editProgress = editProgress,
@@ -444,6 +461,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                                 onPreview = { if (editing && mode == CalendarEditMode.RANGE && anchor != null && editTool != "eraser" && editTool != "bell") rangeEnd = it },
                                 longPressEnabled = longPressEnabled,
                                 onLongClick = onLongClickHandler,
+                                editingBottomInset = editBottomInset,
                                 hatchHeaderOffset = weekdayHeaderHeight,
                             )
                         }
@@ -451,20 +469,83 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                     }
                 }
             }
+    }
+    Box(Modifier.fillMaxSize().background(ObsidianBackground)) {
+        if (isTabletLandscape) {
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(start = 4.dp, end = 18.dp, top = 6.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    editHeaderContent()
+                    monthGridArea()
+                }
+                Box(Modifier.width(384.dp).fillMaxHeight()) {
+                    AnimatedContent(
+                        targetState = editing,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.97f)) togetherWith
+                                (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.97f))
+                        },
+                        label = "tabletCalendarSidePane",
+                    ) { isEditingPane ->
+                        if (isEditingPane) {
+                            NativeEditToolbar(
+                                mode, brush, rotationId, editTool,
+                                onTool = { editTool = if (editTool == it) null else it; anchor = null; rangeEnd = null; eraseAnchor = null; bellAnchor = null; rangeGesture = null },
+                                onMode = { mode = it; editTool = null; anchor = null; rangeEnd = null; eraseAnchor = null; bellAnchor = null; rangeGesture = null },
+                                onBrush = { brush = it; editTool = null; eraseAnchor = null; bellAnchor = null; rangeGesture = null; anchor = null; rangeEnd = null },
+                                onRotation = { rotationId = it; editTool = null; eraseAnchor = null; bellAnchor = null; rangeGesture = null },
+                                onUndo = { if (ShiftRepository.undo()) { rangeGesture = null; eraseAnchor = null; bellAnchor = null; anchor = null; rangeEnd = null; feedback = ActionFeedback("Modifica annullata", false) } },
+                                onClose = { closeEditor() },
+                                onNavigateToTurni = onNavigateToTurni,
+                                verticalPane = true,
+                            )
+                        } else {
+                            NativeDayCard(
+                                selectedDate ?: lastDate,
+                                onClose = { selectedDate = null },
+                                onFeedback = { feedback = it },
+                                onDateChange = { lastDate = it; selectedDate = it; if (YearMonth.from(it) != month) monthKey = YearMonth.from(it).toString() },
+                                onNavigateToTurni = onNavigateToTurni,
+                                embedded = true,
+                            )
+                        }
+                    }
+                }
             }
-        }
-        AnimatedVisibility(selectedDate!=null&&!editing&&eraseDate==null,enter=slideInVertically(spring(.9f,340f)){(56*density).roundToInt()}+fadeIn(),
-            exit=slideOutVertically(spring(1f,440f)){(56*density).roundToInt()}+fadeOut(),
-            modifier=Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=17.dp).keyboardAwarePanelClearance(if(layout.isLandscapePhone)76.dp else 96.dp)) {
-            NativeDayCard(lastDate,onClose={selectedDate=null},
-                onFeedback={feedback=it},onDateChange={lastDate=it;selectedDate=it;if(YearMonth.from(it)!=month)monthKey=YearMonth.from(it).toString()},
-                onNavigateToTurni=onNavigateToTurni)
-        }
-        AnimatedVisibility(editing,enter=slideInVertically(spring(.95f,380f)){it}+fadeIn(),
-            exit=slideOutVertically(spring(1f,420f)){it}+fadeOut(),
-            modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=if(layout.isTablet)20.dp else 8.dp).padding(bottom=if(layout.isTablet)12.dp else 6.dp).then(if(layout.isTablet||layout.isLandscapePhone)Modifier.widthIn(max=760.dp).fillMaxWidth() else Modifier)) {
-            NativeEditToolbar(mode,brush,rotationId,editTool,onTool={editTool=if(editTool==it)null else it;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onMode={mode=it;editTool=null;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onBrush={brush=it;editTool=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null;anchor=null;rangeEnd=null},
-                onRotation={rotationId=it;editTool=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onUndo={if(ShiftRepository.undo()){rangeGesture=null;eraseAnchor=null;bellAnchor=null;anchor=null;rangeEnd=null;feedback=ActionFeedback("Modifica annullata",false)}},onClose={closeEditor()},onNavigateToTurni=onNavigateToTurni)
+        } else {
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal=horizontalPad),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(
+                    Modifier
+                        .then(if (calendarMaxWidth != Dp.Unspecified) Modifier.widthIn(max = calendarMaxWidth) else Modifier)
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    editHeaderContent()
+                    monthGridArea()
+                }
+            }
+            AnimatedVisibility(selectedDate!=null&&!editing&&eraseDate==null,enter=slideInVertically(spring(.9f,340f)){(56*density).roundToInt()}+fadeIn(),
+                exit=slideOutVertically(spring(1f,440f)){(56*density).roundToInt()}+fadeOut(),
+                modifier=Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=17.dp).keyboardAwarePanelClearance(if(layout.isLandscapePhone)76.dp else 96.dp)) {
+                NativeDayCard(lastDate,onClose={selectedDate=null},
+                    onFeedback={feedback=it},onDateChange={lastDate=it;selectedDate=it;if(YearMonth.from(it)!=month)monthKey=YearMonth.from(it).toString()},
+                    onNavigateToTurni=onNavigateToTurni)
+            }
+            AnimatedVisibility(editing,enter=slideInVertically(spring(.95f,380f)){it}+fadeIn(),
+                exit=slideOutVertically(spring(1f,420f)){it}+fadeOut(),
+                modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=if(layout.isTablet)20.dp else 8.dp).padding(bottom=if(layout.isTablet)12.dp else 6.dp).then(if(layout.isTablet||layout.isLandscapePhone)Modifier.widthIn(max=760.dp).fillMaxWidth() else Modifier)) {
+                NativeEditToolbar(mode,brush,rotationId,editTool,onTool={editTool=if(editTool==it)null else it;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onMode={mode=it;editTool=null;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onBrush={brush=it;editTool=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null;anchor=null;rangeEnd=null},
+                    onRotation={rotationId=it;editTool=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onUndo={if(ShiftRepository.undo()){rangeGesture=null;eraseAnchor=null;bellAnchor=null;anchor=null;rangeEnd=null;feedback=ActionFeedback("Modifica annullata",false)}},onClose={closeEditor()},onNavigateToTurni=onNavigateToTurni)
+            }
         }
         MagicalActionFeedbackHUD(feedback,onDismiss={feedback=null},modifier=Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top=8.dp))
         eraseDate?.let{date->

@@ -96,6 +96,8 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val layout = rememberTurniLayoutMetrics()
+    val isSplitScreen = layout.isTabletLandscape
 
     val lastStep = FirstRunStore.LAST_STEP
     var finishing by remember { mutableStateOf(false) }
@@ -214,7 +216,8 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
     }
 
     fun recomputeAnchors() {
-        val computed = computeScrollChapterAnchors(chapterTops, stageHeightPx.toFloat())
+        val effectiveStage = if (isSplitScreen) 0f else stageHeightPx.toFloat()
+        val computed = computeScrollChapterAnchors(chapterTops, effectiveStage)
         for (i in 0..4) chapterAnchors[i] = computed[i]
     }
 
@@ -397,7 +400,11 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                     if (imeVisible) {
                         val p = progressProvider()
                         if (p in 0.4f..1.6f) {
-                            val targetY = (chapterTops[1] - compactStagePx).roundToInt().coerceAtLeast(0)
+                            val targetY = if (isSplitScreen) {
+                                chapterTops[1].roundToInt().coerceAtLeast(0)
+                            } else {
+                                (chapterTops[1] - compactStagePx).roundToInt().coerceAtLeast(0)
+                            }
                             scrollState.animateScrollTo(targetY, tween(240, easing = FastOutSlowInEasing))
                         }
                     }
@@ -417,9 +424,13 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
-                            .widthIn(max = 680.dp)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 5.dp),
+                            .then(
+                                if (isSplitScreen) {
+                                    Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp)
+                                } else {
+                                    Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+                                },
+                            ),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Row(
@@ -493,17 +504,21 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                         if (!imeVisible && maxHeight > 0.dp && maxHeight != stableViewportHeight) {
                             stableViewportHeight = maxHeight
                         }
-                        val minChapterBodyHeight = (stableViewportHeight - stageHeightDp).coerceAtLeast(300.dp)
+                        val minChapterBodyHeight = if (isSplitScreen) {
+                            stableViewportHeight.coerceAtLeast(360.dp)
+                        } else {
+                            (stableViewportHeight - stageHeightDp).coerceAtLeast(300.dp)
+                        }
                         val extraViewportDp = (stableViewportHeight - 640.dp).coerceIn(0.dp, 160.dp)
                         val sheetTopPad = 16.dp + extraViewportDp * 0.14f
                         val sheetBottomPad = 14.dp + extraViewportDp * 0.08f
                         val sheetItemGap = 8.dp + extraViewportDp * 0.03f
 
+                        val scrollChaptersTrack: @Composable (Modifier) -> Unit = { trackModifier ->
                         // LAYER 1 (Continuous Scroll Track): Magnetic stop at Chapter 3; LOCKS scrolling
                         // completely while Edit Mode is active until user presses red X or completes tutorial!
                         Column(
-                            modifier = Modifier
-                                .fillMaxSize()
+                            modifier = trackModifier
                                 .nestedScroll(detentNestedScroll)
                                 .verticalScroll(
                                     state = scrollState,
@@ -511,13 +526,31 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     flingBehavior = detentFlingBehavior,
                                 ),
                         ) {
-                            // Exact measured stage clearance for Chapter 0
-                            Spacer(
+                            // Exact measured stage clearance for Chapter 0 (omitted in split-screen!)
+                            if (!isSplitScreen) {
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(stageHeightDp)
+                                        .onPlaced { coords ->
+                                            if (!imeVisible) {
+                                                val y = coords.positionInParent().y
+                                                if (abs(chapterTops[0] - y) > 0.5f) {
+                                                    chapterTops[0] = y
+                                                    recomputeAnchors()
+                                                }
+                                            }
+                                        },
+                                )
+                            }
+
+                            // ─── CHAPTER 0: Welcome (Exploded Calendar Anatomy) ───────────────────
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(stageHeightDp)
+                                    .heightIn(min = minChapterBodyHeight)
                                     .onPlaced { coords ->
-                                        if (!imeVisible) {
+                                        if (isSplitScreen && !imeVisible) {
                                             val y = coords.positionInParent().y
                                             if (abs(chapterTops[0] - y) > 0.5f) {
                                                 chapterTops[0] = y
@@ -525,19 +558,13 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                             }
                                         }
                                     },
-                            )
-
-                            // ─── CHAPTER 0: Welcome (Exploded Calendar Anatomy) ───────────────────
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = minChapterBodyHeight),
                             ) {
                                 ScrollyChapterSheet(
                                     minHeight = minChapterBodyHeight,
                                     topPadding = sheetTopPad,
                                     bottomPadding = sheetBottomPad,
                                     itemSpacing = sheetItemGap,
+                                    splitScreen = isSplitScreen,
                                     bottomContent = {
                                         ScrollyPrimaryButton(
                                             label = "Inizia",
@@ -593,6 +620,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     topPadding = 14.dp + extraViewportDp * 0.08f,
                                     bottomPadding = sheetBottomPad,
                                     itemSpacing = sheetItemGap,
+                                    splitScreen = isSplitScreen,
                                     bottomContent = {
                                         ScrollyPrimaryButton(
                                             label = "Continua",
@@ -810,6 +838,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     topPadding = 14.dp + extraViewportDp * 0.08f,
                                     bottomPadding = sheetBottomPad,
                                     itemSpacing = sheetItemGap,
+                                    splitScreen = isSplitScreen,
                                 ) {
                                     ScrollyChapterTitle(
                                         title = "Scegli il tuo stile",
@@ -849,11 +878,14 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                             ) {
                             Column(
                                 modifier = Modifier
-                                    .widthIn(max = 680.dp)
-                                    .fillMaxWidth()
+                                    .then(if (isSplitScreen) Modifier.fillMaxWidth() else Modifier.widthIn(max = 680.dp).fillMaxWidth())
                                     .heightIn(min = stableViewportHeight)
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.SpaceBetween,
+                                    .padding(horizontal = if (isSplitScreen) 8.dp else 16.dp),
+                                verticalArrangement = if (isSplitScreen) {
+                                    Arrangement.spacedBy(18.dp, Alignment.CenterVertically)
+                                } else {
+                                    Arrangement.SpaceBetween
+                                },
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -974,6 +1006,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                     topPadding = 14.dp + extraViewportDp * 0.08f,
                                     bottomPadding = sheetBottomPad,
                                     itemSpacing = sheetItemGap,
+                                    splitScreen = isSplitScreen,
                                     bottomContent = {
                                         ScrollyPrimaryButton(
                                             label = if (finishing) "Preparazione…" else "Apri il mio calendario",
@@ -1009,41 +1042,127 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                 }
                             }
                         }
+                        } // end scrollChaptersTrack
 
-                        // LAYER 2 (Pinned Stage Overlay):
-                        // One continuous calendar traveling with the user, gliding dynamically into
-                        // Chapter 3's prestabilized slot and rising back into Chapter 4 with liquid TurniDock!
-                        PinnedStageOverlayHost(
-                            progressProvider = progressProvider,
-                            scrollState = scrollState,
-                            detentFlingBehavior = detentFlingBehavior,
-                            detentNestedScroll = detentNestedScroll,
-                            isPracticeEditLocked = isPracticeEditLocked,
-                            practiceCalendarTargetTopPx = practiceHostTopInCh3Px + practiceCalendarTopInHostPx,
-                            dockCaptionLabel = dockCaptionLabel,
-                            workName = name,
-                            workIconKey = activeWork.iconKey,
-                            models = profileModels,
-                            imeCompact = imeVisible,
-                            onMeasuredHeightPx = { h ->
-                                if (!imeVisible && h > 0 && abs(stageHeightPx - h) > 2) {
-                                    stageHeightPx = h
-                                    recomputeAnchors()
+                        if (isSplitScreen) {
+                            val leftStageAlpha by remember(progressProvider) {
+                                derivedStateOf { 1f - smoothWindow(progressProvider(), 2.52f, 2.75f, 3.25f, 3.48f) }
+                            }
+                            val leftGuideAlpha by remember(progressProvider) {
+                                derivedStateOf { smoothWindow(progressProvider(), 2.65f, 2.85f, 3.15f, 3.35f) }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 32.dp),
+                                horizontalArrangement = Arrangement.spacedBy(32.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.50f)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .widthIn(max = 540.dp)
+                                            .fillMaxWidth()
+                                            .graphicsLayer { alpha = leftStageAlpha },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        PinnedStageOverlayHost(
+                                            progressProvider = progressProvider,
+                                            scrollState = scrollState,
+                                            detentFlingBehavior = detentFlingBehavior,
+                                            detentNestedScroll = detentNestedScroll,
+                                            isPracticeEditLocked = isPracticeEditLocked,
+                                            practiceCalendarTargetTopPx = 0f,
+                                            dockCaptionLabel = dockCaptionLabel,
+                                            workName = name,
+                                            workIconKey = activeWork.iconKey,
+                                            models = profileModels,
+                                            imeCompact = imeVisible,
+                                            splitScreen = true,
+                                            onMeasuredHeightPx = { h ->
+                                                if (!imeVisible && h > 0 && abs(stageHeightPx - h) > 2) {
+                                                    stageHeightPx = h
+                                                    recomputeAnchors()
+                                                }
+                                            },
+                                            onDockIconTapped = { key ->
+                                                runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                                dockCaptionLabel = when (key) {
+                                                    "edit" -> "Modifica turni"
+                                                    "report" -> "Statistiche"
+                                                    "calendar" -> "Calendario"
+                                                    "clock" -> "Modelli e rotazioni"
+                                                    "settings" -> "Impostazioni"
+                                                    else -> null
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (leftGuideAlpha > 0.01f) {
+                                        SplitScreenGestureGuideCard(
+                                            modifier = Modifier
+                                                .widthIn(max = 460.dp)
+                                                .fillMaxWidth()
+                                                .graphicsLayer {
+                                                    alpha = leftGuideAlpha
+                                                    val s = 0.96f + 0.04f * leftGuideAlpha
+                                                    scaleX = s
+                                                    scaleY = s
+                                                },
+                                        )
+                                    }
                                 }
-                            },
-                            onDockIconTapped = { key ->
-                                runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                                dockCaptionLabel = when (key) {
-                                    "edit" -> "Modifica turni"
-                                    "report" -> "Statistiche"
-                                    "calendar" -> "Calendario"
-                                    "clock" -> "Modelli e rotazioni"
-                                    "settings" -> "Impostazioni"
-                                    else -> null
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.50f)
+                                        .fillMaxHeight(),
+                                ) {
+                                    scrollChaptersTrack(Modifier.fillMaxSize())
                                 }
-                            },
-                            modifier = Modifier.align(Alignment.TopCenter),
-                        )
+                            }
+                        } else {
+                            scrollChaptersTrack(Modifier.fillMaxSize())
+
+                            // LAYER 2 (Pinned Stage Overlay):
+                            // One continuous calendar traveling with the user, gliding dynamically into
+                            // Chapter 3's prestabilized slot and rising back into Chapter 4 with liquid TurniDock!
+                            PinnedStageOverlayHost(
+                                progressProvider = progressProvider,
+                                scrollState = scrollState,
+                                detentFlingBehavior = detentFlingBehavior,
+                                detentNestedScroll = detentNestedScroll,
+                                isPracticeEditLocked = isPracticeEditLocked,
+                                practiceCalendarTargetTopPx = practiceHostTopInCh3Px + practiceCalendarTopInHostPx,
+                                dockCaptionLabel = dockCaptionLabel,
+                                workName = name,
+                                workIconKey = activeWork.iconKey,
+                                models = profileModels,
+                                imeCompact = imeVisible,
+                                splitScreen = false,
+                                onMeasuredHeightPx = { h ->
+                                    if (!imeVisible && h > 0 && abs(stageHeightPx - h) > 2) {
+                                        stageHeightPx = h
+                                        recomputeAnchors()
+                                    }
+                                },
+                                onDockIconTapped = { key ->
+                                    runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                    dockCaptionLabel = when (key) {
+                                        "edit" -> "Modifica turni"
+                                        "report" -> "Statistiche"
+                                        "calendar" -> "Calendario"
+                                        "clock" -> "Modelli e rotazioni"
+                                        "settings" -> "Impostazioni"
+                                        else -> null
+                                    }
+                                },
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        }
 
                         MagicalActionFeedbackHUD(feedback, { feedback = null }, Modifier.align(Alignment.TopCenter))
                     }
@@ -1299,6 +1418,7 @@ private fun PinnedStageOverlayHost(
     workIconKey: String,
     models: List<ShiftDefinition>,
     imeCompact: Boolean,
+    splitScreen: Boolean = false,
     onMeasuredHeightPx: (Int) -> Unit,
     onDockIconTapped: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -1350,6 +1470,7 @@ private fun PinnedStageOverlayHost(
         imeCompact = imeCompact,
         practiceCalendarTargetTopPx = practiceCalendarTargetTopPx,
         dockCaptionLabel = dockCaptionLabel,
+        splitScreen = splitScreen,
         onCoreMeasuredHeightPx = { h ->
             if (!imeCompact && h > 0) {
                 onMeasuredHeightPx(h)
@@ -1463,10 +1584,33 @@ private fun ScrollyChapterSheet(
     topPadding: Dp = 16.dp,
     bottomPadding: Dp = 12.dp,
     itemSpacing: Dp = 8.dp,
+    splitScreen: Boolean = false,
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (bottomContent != null) {
+    if (splitScreen) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (minHeight != Dp.Unspecified) Modifier.heightIn(min = minHeight) else Modifier)
+                .background(ObsidianBackground)
+                .padding(horizontal = 8.dp, vertical = topPadding),
+            verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(itemSpacing.coerceAtLeast(10.dp)),
+                content = content,
+            )
+            if (bottomContent != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = bottomContent,
+                )
+            }
+        }
+    } else if (bottomContent != null) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1513,6 +1657,90 @@ private fun ScrollyChapterSheet(
                 verticalArrangement = Arrangement.spacedBy(itemSpacing),
                 content = content,
             )
+        }
+    }
+}
+
+@Composable
+private fun SplitScreenGestureGuideCard(modifier: Modifier = Modifier) {
+    val steps = remember {
+        listOf(
+            Triple("edit", "Apri modifica", "Tocca la matita per attivare gli strumenti."),
+            Triple("calendar", "Tocca un giorno", "Assegna subito il turno selezionato."),
+            Triple("swap", "Trascina più giorni", "Scorri per riempire un intero periodo."),
+            Triple("rotation", "Applica rotazione", "Stendi la tua sequenza in un gesto."),
+            Triple("bell", "Reperibilità", "Segna i giorni di turno attivo."),
+            Triple("x", "Salva e chiudi", "La X rossa torna alla vista mese."),
+        )
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        color = ObsidianSurface,
+        border = BorderStroke(1.dp, ObsidianBorderSubtle),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(ObsidianPrimarySubtle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SiteIcon("edit", null, Modifier.size(18.dp), BrandInk)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "Provalo dal vivo",
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.4).sp,
+                    )
+                    Text(
+                        text = "6 gesti rapidi sul calendario qui accanto",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                steps.forEach { (icon, title, desc) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ObsidianSurfaceContainer)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(ObsidianSurface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SiteIcon(icon, null, Modifier.size(15.dp), if (icon == "x") ColorNegative else BrandInk)
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(desc, color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp)
+                        }
+                    }
+                }
+            }
         }
     }
 }

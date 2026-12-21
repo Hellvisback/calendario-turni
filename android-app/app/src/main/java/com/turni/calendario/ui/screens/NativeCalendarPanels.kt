@@ -179,7 +179,8 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
     highlightPulseProvider: (() -> Float)? = null,
     entranceProvider: (() -> Float)? = null,
     interactionEnabled: Boolean = true,
-    onNavigateToTurni: (Int) -> Unit = {}) {
+    onNavigateToTurni: (Int) -> Unit = {},
+    verticalPane: Boolean = false) {
     val effectiveRotations=rotationsOverride?:ShiftRepository.getRotationsSortedByDefault()
     val rotationDefinitions=(catalogOverride?:ShiftRepository.shiftDefinitions).associateBy{it.id}
     val dark = TurniThemeState.dark
@@ -192,19 +193,25 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
     val primaryCol = ObsidianPrimary
     val brandInkCol = BrandInk
     val dangerCol = ColorNegative
-    val containerModifier = if (entranceProvider != null) {
-        // Draw rounded surface without hard outer clip so flying title/icons visibly arrive from outside!
-        Modifier.fillMaxWidth().height(178.dp).drawBehind {
-            drawRoundRect(color = surf, cornerRadius = CornerRadius(24.dp.toPx()))
-        }.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)
-    } else {
-        Modifier.fillMaxWidth().height(178.dp).clip(RoundedCornerShape(24.dp))
+    val containerModifier = when {
+        verticalPane -> Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(24.dp))
+            .background(surf)
+            .border(1.dp, ObsidianBorderSubtle, RoundedCornerShape(24.dp))
+            .padding(14.dp)
+        entranceProvider != null ->
+            // Draw rounded surface without hard outer clip so flying title/icons visibly arrive from outside!
+            Modifier.fillMaxWidth().height(178.dp).drawBehind {
+                drawRoundRect(color = surf, cornerRadius = CornerRadius(24.dp.toPx()))
+            }.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)
+        else -> Modifier.fillMaxWidth().height(178.dp).clip(RoundedCornerShape(24.dp))
             .background(surf)
             .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)
     }
     Column(containerModifier) {
-        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = TextPrimary, fontSize = 14.sp, lineHeight = 18.sp,
+        Row(Modifier.fillMaxWidth().height(if (verticalPane) 38.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = TextPrimary, fontSize = if (verticalPane) 16.sp else 14.sp, lineHeight = if (verticalPane) 20.sp else 18.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
@@ -305,11 +312,11 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
                 background = Color(currentTurniPalette.danger.fill),
                 enabled = interactionEnabled)
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(if (verticalPane) 10.dp else 6.dp))
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(if (verticalPane) 50.dp else 48.dp)
                 .graphicsLayer {
                     if (entranceProvider != null) {
                         val t = smoothRange(entranceProvider(), 0.28f, 0.74f)
@@ -364,9 +371,288 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(if (verticalPane) 12.dp else 6.dp))
         val activeShifts = if (mode == CalendarEditMode.ROTATION) emptyList()
         else (catalogOverride ?: ShiftRepository.shiftDefinitions.filter { it.workProfileId == ShiftRepository.activeWorkProfileId }.sortedChronologically())
+        if (verticalPane) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (mode == CalendarEditMode.ROTATION) {
+                    Text(
+                        "Rotazioni disponibili",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
+                    if (effectiveRotations.isEmpty()) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(surfCont)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("Nessuna rotazione nel profilo", color = TextSecondary, fontSize = 12.sp)
+                            PanelButton("Nuova rotazione", "circle-plus", primary = true, height = 38.dp) {
+                                onClose(); onNavigateToTurni(2)
+                            }
+                        }
+                    } else {
+                        effectiveRotations.forEach { rotation ->
+                            val selected = rotation.id == rotationId
+                            val outlineState = animateColorAsState(if (selected) brandInkCol else ObsidianBorderSubtle, tween(220), label = "vpRotationOutline")
+                            val cardFillState = animateColorAsState(
+                                if (selected) lerp(surfCont, primaryCol, if (dark) 0.18f else 0.12f)
+                                else surfCont,
+                                tween(220),
+                                label = "vpRotationFill",
+                            )
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .drawBehind {
+                                        val r = CornerRadius(14.dp.toPx())
+                                        drawRoundRect(cardFillState.value, cornerRadius = r)
+                                        drawRoundRect(outlineState.value, cornerRadius = r, style = Stroke(if (selected) 2.dp.toPx() else 1.dp.toPx()))
+                                    }
+                                    .semantics { this.selected = selected }
+                                    .bouncyClickable(enabled = interactionEnabled) { onRotation(rotation.id) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = rotation.name,
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (ShiftRepository.defaultRotationId == rotation.id) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(
+                                            Modifier
+                                                .size(18.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(currentTurniPalette.warning.fill)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            SiteIcon("star", "Rotazione predefinita", Modifier.size(12.dp), Color(currentTurniPalette.warning.ink))
+                                        }
+                                    }
+                                    if (selected) {
+                                        Spacer(Modifier.width(6.dp))
+                                        SiteIcon("check", null, Modifier.size(14.dp), BrandInk)
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    rotation.daySequence.take(10).forEach { id ->
+                                        val def = id.takeIf { it.isNotBlank() }?.let { rotationDefinitions[it] }
+                                        if (def != null) {
+                                            val tone = shiftColorStyle(
+                                                source = def.color,
+                                                dark = dark,
+                                                backdrop = surfCont,
+                                                definitionId = def.id,
+                                            )
+                                            val code = def.shortCode.trim().ifBlank { getCompactShiftCode(def.id, def.shortCode) }.take(3)
+                                            Box(
+                                                Modifier
+                                                    .height(18.dp)
+                                                    .widthIn(min = 22.dp)
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(tone.codeFill)
+                                                    .padding(horizontal = 4.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = code,
+                                                    color = tone.codeInk,
+                                                    style = TextStyle(
+                                                        fontSize = 8.sp,
+                                                        lineHeight = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                    ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        } else {
+                                            Box(
+                                                Modifier
+                                                    .size(width = 22.dp, height = 18.dp)
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(surf),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text("—", color = TextMuted, fontSize = 8.sp, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
+                                    }
+                                    if (rotation.daySequence.size > 10) {
+                                        Text(
+                                            "+${rotation.daySequence.size - 10}",
+                                            color = TextSecondary,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.align(Alignment.CenterVertically),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "${rotation.daySequence.size} ${if (rotation.daySequence.size == 1) "giorno" else "giorni"}",
+                                    color = TextSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        if (mode == CalendarEditMode.REPLACE) "Turni · Sostituisci" else "Turni · Aggiungi",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
+                    if (activeShifts.isEmpty()) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(surfCont)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("Nessun turno nel profilo", color = TextSecondary, fontSize = 12.sp)
+                            PanelButton("Crea un turno", "circle-plus", primary = true, height = 38.dp) {
+                                onClose(); onNavigateToTurni(0)
+                            }
+                        }
+                    } else {
+                        activeShifts.chunked(2).forEach { rowDefs ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowDefs.forEach { def ->
+                                    val selected = tool == null && brush == def.id
+                                    val phase = remember { Animatable(0f) }
+                                    val scope = rememberCoroutineScope()
+                                    var replay by remember { mutableStateOf<Job?>(null) }
+                                    val cardFill = if (selected) lerp(surfCont, def.color, if (dark) 0.22f else 0.14f) else surfCont
+                                    val outlineColor = if (selected) def.color else ObsidianBorderSubtle
+                                    Row(
+                                        Modifier
+                                            .weight(1f)
+                                            .graphicsLayer {
+                                                val tapP = kotlin.math.sin(phase.value * Math.PI).toFloat()
+                                                val s = 1f + 0.04f * tapP
+                                                scaleX = s; scaleY = s
+                                            }
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .drawBehind {
+                                                val r = CornerRadius(14.dp.toPx())
+                                                drawRoundRect(cardFill, cornerRadius = r)
+                                                drawRoundRect(outlineColor, cornerRadius = r, style = Stroke(if (selected) 2.dp.toPx() else 1.dp.toPx()))
+                                            }
+                                            .semantics { this.selected = selected }
+                                            .clickable(enabled = interactionEnabled) {
+                                                replay?.cancel()
+                                                replay = scope.launch { phase.snapTo(0f); phase.animateTo(1f, tween(520)); phase.snapTo(0f) }
+                                                onBrush(def.id)
+                                            }
+                                            .padding(horizontal = 9.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(36.dp, 32.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(def.color),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                def.shortCode.ifBlank { getCompactShiftCode(def.id, def.shortCode) },
+                                                color = catalogInk(def.color),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                def.name,
+                                                color = TextPrimary,
+                                                fontSize = 12.sp,
+                                                lineHeight = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                def.timeRangeFormatted,
+                                                color = TextSecondary,
+                                                fontSize = 10.sp,
+                                                lineHeight = 13.sp,
+                                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (rowDefs.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            val (hintIcon, hintText, hintTint) = when {
+                tool == "eraser" -> Triple("eraser", "Gomma attiva · Tocca un giorno per rimuovere i turni.", brandInkCol)
+                tool == "bell" -> Triple("bell", "Reperibilità attiva · Tocca un giorno per attivarla o rimuoverla.", panelOncallInk)
+                mode == CalendarEditMode.REPLACE -> Triple("swap", "Tocca un giorno sul calendario per sostituire il turno.", brandInkCol)
+                mode == CalendarEditMode.ADD -> Triple("layers", "Tocca un giorno per aggiungere il turno senza rimuovere quelli esistenti.", brandInkCol)
+                else -> Triple("rotation", "Tocca il giorno di inizio sul calendario per applicare la rotazione.", brandInkCol)
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(surfCont)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                SiteIcon(hintIcon, null, Modifier.size(16.dp), hintTint)
+                Text(
+                    text = hintText,
+                    color = TextSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
         val unclippedEntranceRow = entranceProvider != null && mode != CalendarEditMode.ROTATION && activeShifts.size <= 5
         Row(
             Modifier
@@ -605,6 +891,7 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
                 }
             }
         }
+        }
     }
 }
 
@@ -628,6 +915,7 @@ internal fun NativeDayCard(
     onDateChange: (LocalDate) -> Unit = {},
     onDetailsActive: (Boolean) -> Unit = {},
     onNavigateToTurni: (Int) -> Unit = {},
+    embedded: Boolean = false,
 ) {
     val defs = ShiftRepository.shiftDefinitions.associateBy { it.id }
     val shifts = ShiftRepository.getShiftsForDate(date)
@@ -645,26 +933,32 @@ internal fun NativeDayCard(
     val configuration = LocalConfiguration.current
     val isCompactWidth = configuration.screenWidthDp <= 380
     val isLandscapeCompact = configuration.screenHeightDp < 500
-    val cardPadding = if (isCompactWidth) 8.dp else 10.dp
-    val maxPanelHeight = if (isLandscapeCompact) {
-        (configuration.screenHeightDp - 80).coerceAtLeast(220).dp
-    } else {
-        (configuration.screenHeightDp - 176).coerceAtLeast(220).dp
+    val cardPadding = when {
+        embedded -> 14.dp
+        isCompactWidth -> 8.dp
+        else -> 10.dp
     }
+    val maxPanelHeight = when {
+        embedded -> configuration.screenHeightDp.dp
+        isLandscapeCompact -> (configuration.screenHeightDp - 80).coerceAtLeast(220).dp
+        else -> (configuration.screenHeightDp - 176).coerceAtLeast(220).dp
+    }
+    val subPageOnClose: () -> Unit = if (embedded) { { page = DayCardPage.Overview } } else onClose
+    val effectiveSubPageMaxHeight = if (embedded) configuration.screenHeightDp.dp else maxPanelHeight - cardPadding * 2
     val subPanel = page !is DayCardPage.Overview
     LaunchedEffect(subPanel) { onDetailsActive(subPanel) }
     DisposableEffect(Unit) { onDispose { onDetailsActive(false) } }
     // Single persistent card surface so page transitions never stack shadows or borders.
     Surface(
-        modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(23.dp),
+        modifier = if (embedded) Modifier.fillMaxSize() else Modifier.widthIn(max = 500.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(if (embedded) 24.dp else 23.dp),
         color = ObsidianSurface,
-        border = BorderStroke(1.dp, ObsidianBorder),
-        shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, if (embedded) ObsidianBorderSubtle else ObsidianBorder),
+        shadowElevation = if (embedded) 0.dp else 12.dp,
     ) {
         AnimatedContent(
             targetState = page,
-            contentAlignment = Alignment.BottomCenter,
+            contentAlignment = if (embedded) Alignment.TopCenter else Alignment.BottomCenter,
             transitionSpec = {
                 val goingBack = targetState is DayCardPage.Overview && initialState !is DayCardPage.Overview
                 val contentTransform = if (!goingBack) {
@@ -682,14 +976,17 @@ internal fun NativeDayCard(
             },
             label = "daySheetPage",
         ) { currentPage ->
-            Column(Modifier.fillMaxWidth().heightIn(max = maxPanelHeight).padding(cardPadding)) {
+            Column(
+                (if (embedded) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(max = maxPanelHeight))
+                    .padding(cardPadding),
+            ) {
                 when (currentPage) {
                     is DayCardPage.SelectShift -> {
                         SelectShiftContent(
                             date = date,
                             addSecondary = currentPage.addSecondary,
                             onBack = { page = DayCardPage.Overview },
-                            onClose = onClose,
+                            onClose = subPageOnClose,
                             onChoose = { id ->
                                 if (currentPage.addSecondary) ShiftRepository.addSecondaryShift(date, id)
                                 else ShiftRepository.replaceShift(date, id)
@@ -703,7 +1000,7 @@ internal fun NativeDayCard(
                         )
                     }
                     is DayCardPage.Annotations -> {
-                        DayAnnotationsContent(date, maxPanelHeight - cardPadding * 2, onBack = { page = DayCardPage.Overview }, onClose = onClose, onFeedback = onFeedback)
+                        DayAnnotationsContent(date, effectiveSubPageMaxHeight, onBack = { page = DayCardPage.Overview }, onClose = subPageOnClose, onFeedback = onFeedback)
                     }
                     is DayCardPage.ShiftDetails -> {
                         val targetShift = shifts.firstOrNull { it.id == currentPage.shiftId }
@@ -713,9 +1010,9 @@ internal fun NativeDayCard(
                             ShiftDetailsContent(
                                 date = date,
                                 shift = targetShift,
-                                maxHeight = maxPanelHeight - cardPadding * 2,
+                                maxHeight = effectiveSubPageMaxHeight,
                                 onBack = { page = DayCardPage.Overview },
-                                onClose = onClose,
+                                onClose = subPageOnClose,
                                 onFeedback = onFeedback,
                             )
                         }
@@ -728,25 +1025,27 @@ internal fun NativeDayCard(
                             initialEditingCalloutId = currentPage.editingCalloutId,
                             initialStartInNewForm = currentPage.startInNewForm,
                             isAvailability = currentPage.isAvailability,
-                            maxHeight = maxPanelHeight - cardPadding * 2,
+                            maxHeight = effectiveSubPageMaxHeight,
                             onBack = { page = DayCardPage.Overview },
-                            onClose = onClose,
+                            onClose = subPageOnClose,
                             onFeedback = onFeedback,
                         )
                     }
                     is DayCardPage.Overview -> {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = if (embedded) 38.dp else 34.dp), verticalAlignment = Alignment.CenterVertically) {
                             PanelIcon("chevron-left", "Giorno precedente", { onDateChange(date.minusDays(1)) })
-                            Text(panelDate(date, true), color = TextPrimary, fontSize = 14.sp, lineHeight = 18.sp,
+                            Text(panelDate(date, true), color = TextPrimary, fontSize = if (embedded) 15.sp else 14.sp, lineHeight = if (embedded) 20.sp else 18.sp,
                                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             PanelIcon("chevron-right", "Giorno successivo", { onDateChange(date.plusDays(1)) })
-                            PanelIcon("x", "Chiudi dettaglio", onClose)
+                            if (!embedded) {
+                                PanelIcon("x", "Chiudi dettaglio", onClose)
+                            }
                         }
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
+                                .weight(1f, fill = embedded)
                                 .verticalScroll(rememberScrollState()),
                         ) {
                             key(date) {

@@ -314,6 +314,7 @@ internal fun PinnedRealTurniSyncStage(
     imeCompact: Boolean,
     practiceCalendarTargetTopPx: Float = 0f,
     dockCaptionLabel: String? = null,
+    splitScreen: Boolean = false,
     onCoreMeasuredHeightPx: (Int) -> Unit,
     onDockIconTapped: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -676,7 +677,7 @@ internal fun PinnedRealTurniSyncStage(
                         alpha = if (rawAlpha > 0.995f) 1f else if (rawAlpha < 0.005f) 0f else rawAlpha
                         scaleX = layers.pinnedStageScale
                         scaleY = layers.pinnedStageScale
-                        translationY = layers.pinnedStageTranslationYFraction * size.height
+                        translationY = if (splitScreen) 0f else layers.pinnedStageTranslationYFraction * size.height
                     },
             ) {
                 // Lush tall multi-stop vertical gradient scrim rising softly up INTO TurniDock in Chapter 4!

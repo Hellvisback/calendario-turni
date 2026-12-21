@@ -132,6 +132,7 @@ import com.turni.calendario.ui.theme.ThemeMode
 import com.turni.calendario.ui.theme.TurniThemeState
 import com.turni.calendario.ui.theme.currentTurniPalette
 import com.turni.calendario.ui.theme.readableInk
+import com.turni.calendario.ui.theme.rememberTurniLayoutMetrics
 import com.turni.calendario.ui.theme.shiftColorStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -317,251 +318,291 @@ fun SettingsScreen(
                     ) {
                         AppearanceSettingsContent()
                     }
-                    SettingsSubScreen.NONE -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding(),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .widthIn(max = 680.dp)
-                                .fillMaxWidth()
-                                .verticalScroll(settingsScroll)
-                                .padding(horizontal = 16.dp),
-                        ) {
-                        PreferenceHeading(title = "Impostazioni", onBack = onDismiss)
-
-                        SectionLabel(
-                            text = "Calendario e statistiche",
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        PreferenceGroup {
-                            val themeBadge = when (TurniThemeState.mode) {
-                                ThemeMode.AUTOMATIC -> "Sistema"
-                                ThemeMode.LIGHT -> "Chiaro"
-                                ThemeMode.DARK -> "Scuro"
-                            }
-                            val holidayCount = ShiftRepository.enabledHolidayIds.size
-                            PreferenceRow(
-                                pastel = null,
-                                icon = "palette",
-                                title = "Aspetto e calendario",
-                                trailingText = themeBadge,
-                            ) {
-                                screen = SettingsSubScreen.APPEARANCE
-                            }
-                            SettingsDivider(Modifier.padding(horizontal = 4.dp))
-                            PreferenceRow(
-                                pastel = ExpressivePastel.CORAL,
-                                icon = "calendar-heart",
-                                title = "Festività",
-                                trailingText = if (holidayCount == 1) "1 attiva" else "$holidayCount attive",
-                            ) {
-                                screen = SettingsSubScreen.HOLIDAYS
-                            }
-                            SettingsDivider(Modifier.padding(horizontal = 4.dp))
-                            PreferenceRow(
-                                pastel = null,
-                                icon = "report",
-                                title = "Conteggio statistiche",
-                            ) {
-                                screen = SettingsSubScreen.STATISTICS_RULES
-                            }
-                        }
-
-                        SectionLabel(
-                            text = "Reperibilità e sveglie",
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        PreferenceGroup {
-                            val activeProfileId = ShiftRepository.activeWorkProfileId
-                            val onCallMode = ShiftRepository.reperibilitaConfigFor(activeProfileId).mode
-                            val onCallEnabled = onCallMode != ReperibilitaMode.MANUALE
-                            var lastOnCallAutoModeName by rememberSaveable(activeProfileId) {
-                                mutableStateOf(
-                                    if (onCallEnabled) onCallMode.name
-                                    else ReperibilitaMode.TURNO_SPECIFICO.name
-                                )
-                            }
-                            LaunchedEffect(activeProfileId, onCallMode) {
-                                if (onCallMode != ReperibilitaMode.MANUALE) {
-                                    lastOnCallAutoModeName = onCallMode.name
+                    SettingsSubScreen.NONE -> {
+                        val layout = rememberTurniLayoutMetrics()
+                        val calendarAndStatsSection: @Composable () -> Unit = {
+                            SectionLabel(
+                                text = "Calendario e statistiche",
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            PreferenceGroup {
+                                val themeBadge = when (TurniThemeState.mode) {
+                                    ThemeMode.AUTOMATIC -> "Sistema"
+                                    ThemeMode.LIGHT -> "Chiaro"
+                                    ThemeMode.DARK -> "Scuro"
+                                }
+                                val holidayCount = ShiftRepository.enabledHolidayIds.size
+                                PreferenceRow(
+                                    pastel = null,
+                                    icon = "palette",
+                                    title = "Aspetto e calendario",
+                                    trailingText = themeBadge,
+                                ) {
+                                    screen = SettingsSubScreen.APPEARANCE
+                                }
+                                SettingsDivider(Modifier.padding(horizontal = 4.dp))
+                                PreferenceRow(
+                                    pastel = ExpressivePastel.CORAL,
+                                    icon = "calendar-heart",
+                                    title = "Festività",
+                                    trailingText = if (holidayCount == 1) "1 attiva" else "$holidayCount attive",
+                                ) {
+                                    screen = SettingsSubScreen.HOLIDAYS
+                                }
+                                SettingsDivider(Modifier.padding(horizontal = 4.dp))
+                                PreferenceRow(
+                                    pastel = null,
+                                    icon = "report",
+                                    title = "Conteggio statistiche",
+                                ) {
+                                    screen = SettingsSubScreen.STATISTICS_RULES
                                 }
                             }
-                            val targetAutoMode = remember(lastOnCallAutoModeName) {
-                                runCatching { ReperibilitaMode.valueOf(lastOnCallAutoModeName) }
-                                    .getOrDefault(ReperibilitaMode.TURNO_SPECIFICO)
-                                    .takeIf { it != ReperibilitaMode.MANUALE }
-                                    ?: ReperibilitaMode.TURNO_SPECIFICO
-                            }
-                            val onCallStatus = when (onCallMode) {
-                                ReperibilitaMode.TURNO_SPECIFICO -> "Per turno"
-                                ReperibilitaMode.ALTERNATA_STAGIONALE -> "Stagionale"
-                                ReperibilitaMode.MANUALE -> "Disattiva"
-                            }
-                            val onCallBellMotion = remember { Animatable(0f) }
-                            var onCallBellJob by remember { mutableStateOf<Job?>(null) }
-                            TogglePreferenceRow(
-                                pastel = ExpressivePastel.AMBER,
-                                icon = "bell",
-                                title = "Reperibilità",
-                                checked = onCallEnabled,
-                                statusText = onCallStatus,
-                                statusActive = onCallEnabled,
-                                switchContentDescription = "Reperibilità automatica",
-                                openContentDescription = "Apri reperibilità",
-                                externalProgress = { onCallBellMotion.value },
-                                onToggle = { enabled ->
-                                    val targetProfileId = ShiftRepository.activeWorkProfileId
-                                    onCallBellJob?.cancel()
-                                    onCallBellJob = scope.launch {
-                                        onCallBellMotion.snapTo(0f)
-                                        onCallBellMotion.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
-                                        onCallBellMotion.snapTo(0f)
-                                    }
-                                    ShiftRepository.updateReperibilitaConfig(targetProfileId) { current ->
-                                        current.copy(
-                                            mode = if (enabled) targetAutoMode else ReperibilitaMode.MANUALE,
-                                        )
-                                    }
-                                    messageType = if (enabled) PopupType.SUCCESS else PopupType.INFO
-                                    message = if (enabled) "Reperibilità automatica attivata" else "Reperibilità automatica disattivata"
-                                },
-                                onOpen = {
-                                    screen = SettingsSubScreen.REPERIBILITA
-                                },
+                        }
+                        val onCallAndAlarmsSection: @Composable () -> Unit = {
+                            SectionLabel(
+                                text = "Reperibilità e sveglie",
+                                modifier = Modifier.padding(bottom = 8.dp),
                             )
-                            SettingsDivider(Modifier.padding(horizontal = 4.dp))
-                            val alarms = ShiftRepository.smartAlarmsConfigFor(activeProfileId)
-                            val activeAlarmRules = alarms.rules.count { it.isEnabled }
-                            val alarmPermissionsReady = remember(permissionRefreshTick) {
-                                runCatching {
-                                    allRequiredPermissionsReady(readAlarmPermissionSnapshot())
-                                }.getOrDefault(false)
-                            }
-                            val alarmsStatus = when {
-                                !alarms.isGlobalEnabled -> "Disattive"
-                                !alarmPermissionsReady -> "Permessi richiesti"
-                                activeAlarmRules == 1 -> "1 regola attiva"
-                                else -> "$activeAlarmRules regole attive"
-                            }
-                            TogglePreferenceRow(
-                                pastel = ExpressivePastel.AMBER,
-                                icon = "alarm-clock",
-                                title = "Sveglie",
-                                checked = alarms.isGlobalEnabled,
-                                statusText = alarmsStatus,
-                                statusActive = alarms.isGlobalEnabled,
-                                switchContentDescription = "Sveglie automatiche",
-                                openContentDescription = "Apri sveglie",
-                                externalProgress = { bellMotion.value },
-                                onToggle = { enabled ->
-                                    val targetProfileId = ShiftRepository.activeWorkProfileId
-                                    val latest = ShiftRepository.smartAlarmsConfigFor(targetProfileId)
-                                    bellJob?.cancel()
-                                    bellJob = scope.launch {
-                                        bellMotion.snapTo(0f)
-                                        bellMotion.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
-                                        bellMotion.snapTo(0f)
+                            PreferenceGroup {
+                                val activeProfileId = ShiftRepository.activeWorkProfileId
+                                val onCallMode = ShiftRepository.reperibilitaConfigFor(activeProfileId).mode
+                                val onCallEnabled = onCallMode != ReperibilitaMode.MANUALE
+                                var lastOnCallAutoModeName by rememberSaveable(activeProfileId) {
+                                    mutableStateOf(
+                                        if (onCallEnabled) onCallMode.name
+                                        else ReperibilitaMode.TURNO_SPECIFICO.name
+                                    )
+                                }
+                                LaunchedEffect(activeProfileId, onCallMode) {
+                                    if (onCallMode != ReperibilitaMode.MANUALE) {
+                                        lastOnCallAutoModeName = onCallMode.name
                                     }
-                                    if (enabled) {
-                                        val allReady = runCatching {
-                                            allRequiredPermissionsReady(readAlarmPermissionSnapshot())
-                                        }.getOrDefault(false)
-                                        if (allReady) {
+                                }
+                                val targetAutoMode = remember(lastOnCallAutoModeName) {
+                                    runCatching { ReperibilitaMode.valueOf(lastOnCallAutoModeName) }
+                                        .getOrDefault(ReperibilitaMode.TURNO_SPECIFICO)
+                                        .takeIf { it != ReperibilitaMode.MANUALE }
+                                        ?: ReperibilitaMode.TURNO_SPECIFICO
+                                }
+                                val onCallStatus = when (onCallMode) {
+                                    ReperibilitaMode.TURNO_SPECIFICO -> "Per turno"
+                                    ReperibilitaMode.ALTERNATA_STAGIONALE -> "Stagionale"
+                                    ReperibilitaMode.MANUALE -> "Disattiva"
+                                }
+                                val onCallBellMotion = remember { Animatable(0f) }
+                                var onCallBellJob by remember { mutableStateOf<Job?>(null) }
+                                TogglePreferenceRow(
+                                    pastel = ExpressivePastel.AMBER,
+                                    icon = "bell",
+                                    title = "Reperibilità",
+                                    checked = onCallEnabled,
+                                    statusText = onCallStatus,
+                                    statusActive = onCallEnabled,
+                                    switchContentDescription = "Reperibilità automatica",
+                                    openContentDescription = "Apri reperibilità",
+                                    externalProgress = { onCallBellMotion.value },
+                                    onToggle = { enabled ->
+                                        val targetProfileId = ShiftRepository.activeWorkProfileId
+                                        onCallBellJob?.cancel()
+                                        onCallBellJob = scope.launch {
+                                            onCallBellMotion.snapTo(0f)
+                                            onCallBellMotion.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
+                                            onCallBellMotion.snapTo(0f)
+                                        }
+                                        ShiftRepository.updateReperibilitaConfig(targetProfileId) { current ->
+                                            current.copy(
+                                                mode = if (enabled) targetAutoMode else ReperibilitaMode.MANUALE,
+                                            )
+                                        }
+                                        messageType = if (enabled) PopupType.SUCCESS else PopupType.INFO
+                                        message = if (enabled) "Reperibilità automatica attivata" else "Reperibilità automatica disattivata"
+                                    },
+                                    onOpen = {
+                                        screen = SettingsSubScreen.REPERIBILITA
+                                    },
+                                )
+                                SettingsDivider(Modifier.padding(horizontal = 4.dp))
+                                val alarms = ShiftRepository.smartAlarmsConfigFor(activeProfileId)
+                                val activeAlarmRules = alarms.rules.count { it.isEnabled }
+                                val alarmPermissionsReady = remember(permissionRefreshTick) {
+                                    runCatching {
+                                        allRequiredPermissionsReady(readAlarmPermissionSnapshot())
+                                    }.getOrDefault(false)
+                                }
+                                val alarmsStatus = when {
+                                    !alarms.isGlobalEnabled -> "Disattive"
+                                    !alarmPermissionsReady -> "Permessi richiesti"
+                                    activeAlarmRules == 1 -> "1 regola attiva"
+                                    else -> "$activeAlarmRules regole attive"
+                                }
+                                TogglePreferenceRow(
+                                    pastel = ExpressivePastel.AMBER,
+                                    icon = "alarm-clock",
+                                    title = "Sveglie",
+                                    checked = alarms.isGlobalEnabled,
+                                    statusText = alarmsStatus,
+                                    statusActive = alarms.isGlobalEnabled,
+                                    switchContentDescription = "Sveglie automatiche",
+                                    openContentDescription = "Apri sveglie",
+                                    externalProgress = { bellMotion.value },
+                                    onToggle = { enabled ->
+                                        val targetProfileId = ShiftRepository.activeWorkProfileId
+                                        val latest = ShiftRepository.smartAlarmsConfigFor(targetProfileId)
+                                        bellJob?.cancel()
+                                        bellJob = scope.launch {
+                                            bellMotion.snapTo(0f)
+                                            bellMotion.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
+                                            bellMotion.snapTo(0f)
+                                        }
+                                        if (enabled) {
+                                            val allReady = runCatching {
+                                                allRequiredPermissionsReady(readAlarmPermissionSnapshot())
+                                            }.getOrDefault(false)
+                                            if (allReady) {
+                                                ShiftRepository.setSmartAlarmsConfigFor(
+                                                    targetProfileId,
+                                                    latest.copy(isGlobalEnabled = true),
+                                                )
+                                                ShiftRepository.notifyDataChanged()
+                                                runCatching { ShiftAlarmScheduler.scheduleNextAlarm(context) }
+                                                messageType = PopupType.SUCCESS
+                                                message = "Sveglie automatiche attive"
+                                            } else {
+                                                autoStartAlarmPermissions = true
+                                                screen = SettingsSubScreen.SMART_ALARMS
+                                            }
+                                        } else {
                                             ShiftRepository.setSmartAlarmsConfigFor(
                                                 targetProfileId,
-                                                latest.copy(isGlobalEnabled = true),
+                                                latest.copy(isGlobalEnabled = false),
                                             )
                                             ShiftRepository.notifyDataChanged()
-                                            runCatching { ShiftAlarmScheduler.scheduleNextAlarm(context) }
-                                            messageType = PopupType.SUCCESS
-                                            message = "Sveglie automatiche attive"
-                                        } else {
-                                            autoStartAlarmPermissions = true
-                                            screen = SettingsSubScreen.SMART_ALARMS
+                                            runCatching { ShiftAlarmScheduler.cancelScheduledAlarm(context) }
+                                            messageType = PopupType.INFO
+                                            message = "Sveglie automatiche disattivate"
                                         }
-                                    } else {
-                                        ShiftRepository.setSmartAlarmsConfigFor(
-                                            targetProfileId,
-                                            latest.copy(isGlobalEnabled = false),
-                                        )
-                                        ShiftRepository.notifyDataChanged()
-                                        runCatching { ShiftAlarmScheduler.cancelScheduledAlarm(context) }
-                                        messageType = PopupType.INFO
-                                        message = "Sveglie automatiche disattivate"
-                                    }
-                                },
-                                onOpen = {
-                                    screen = SettingsSubScreen.SMART_ALARMS
-                                },
+                                    },
+                                    onOpen = {
+                                        screen = SettingsSubScreen.SMART_ALARMS
+                                    },
+                                )
+                            }
+                        }
+                        val importAndShareSection: @Composable () -> Unit = {
+                            SectionLabel(
+                                text = "Importazione e condivisione",
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            PreferenceGroup {
+                                PreferenceRow(
+                                    pastel = null,
+                                    icon = "scan-text",
+                                    title = "Importa turni con AI",
+                                ) {
+                                    screen = SettingsSubScreen.IMPORT_SHIFTS
+                                }
+                                SettingsDivider(Modifier.padding(horizontal = 4.dp))
+                                PreferenceRow(
+                                    pastel = null,
+                                    icon = "file-text",
+                                    title = "Esporta e stampa PDF",
+                                ) {
+                                    screen = SettingsSubScreen.PDF_EXPORT
+                                }
+                                SettingsDivider(Modifier.padding(horizontal = 4.dp))
+                                PreferenceRow(
+                                    pastel = null,
+                                    icon = "calendar-sync",
+                                    title = "Google Calendar",
+                                ) {
+                                    screen = SettingsSubScreen.GOOGLE_CALENDAR_SYNC
+                                }
+                            }
+                        }
+                        val appDataSection: @Composable () -> Unit = {
+                            SectionLabel(
+                                text = "Dati dell’app",
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            PreferenceGroup {
+                                PreferenceRow(
+                                    pastel = null,
+                                    icon = "database-backup",
+                                    title = "Backup e ripristino",
+                                ) {
+                                    screen = SettingsSubScreen.CLOUD_BACKUP
+                                }
+                                SettingsDivider(Modifier.padding(horizontal = 4.dp))
+                                PreferenceRow(
+                                    pastel = null,
+                                    icon = "trash-2",
+                                    title = "Elimina dati",
+                                    subtitle = "Gestisci dati locali e backup sul cloud",
+                                    danger = true,
+                                ) {
+                                    deleteStep = 1
+                                }
+                            }
+                        }
+                        val versionLabel: @Composable () -> Unit = {
+                            Text(
+                                text = "TurniSync · ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = TextSecondary,
                             )
                         }
 
-                        SectionLabel(
-                            text = "Importazione e condivisione",
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        PreferenceGroup {
-                            PreferenceRow(
-                                pastel = null,
-                                icon = "scan-text",
-                                title = "Importa turni con AI",
+                        if (layout.isTabletLandscape) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .verticalScroll(settingsScroll)
+                                    .padding(start = 4.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
                             ) {
-                                screen = SettingsSubScreen.IMPORT_SHIFTS
+                                PreferenceHeading(title = "Impostazioni", onBack = onDismiss)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        calendarAndStatsSection()
+                                        onCallAndAlarmsSection()
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        importAndShareSection()
+                                        appDataSection()
+                                        versionLabel()
+                                    }
+                                }
                             }
-                            SettingsDivider(Modifier.padding(horizontal = 4.dp))
-                            PreferenceRow(
-                                pastel = null,
-                                icon = "file-text",
-                                title = "Esporta e stampa PDF",
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding(),
+                                contentAlignment = Alignment.TopCenter,
                             ) {
-                                screen = SettingsSubScreen.PDF_EXPORT
+                                Column(
+                                    modifier = Modifier
+                                        .widthIn(max = 680.dp)
+                                        .fillMaxWidth()
+                                        .verticalScroll(settingsScroll)
+                                        .padding(horizontal = 16.dp),
+                                ) {
+                                    PreferenceHeading(title = "Impostazioni", onBack = onDismiss)
+                                    calendarAndStatsSection()
+                                    onCallAndAlarmsSection()
+                                    importAndShareSection()
+                                    appDataSection()
+                                    versionLabel()
+                                    Spacer(Modifier.height(116.dp))
+                                }
                             }
-                            SettingsDivider(Modifier.padding(horizontal = 4.dp))
-                            PreferenceRow(
-                                pastel = null,
-                                icon = "calendar-sync",
-                                title = "Google Calendar",
-                            ) {
-                                screen = SettingsSubScreen.GOOGLE_CALENDAR_SYNC
-                            }
-                        }
-
-                        SectionLabel(
-                            text = "Dati dell’app",
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        PreferenceGroup {
-                            PreferenceRow(
-                                pastel = null,
-                                icon = "database-backup",
-                                title = "Backup e ripristino",
-                            ) {
-                                screen = SettingsSubScreen.CLOUD_BACKUP
-                            }
-                            SettingsDivider(Modifier.padding(horizontal = 4.dp))
-                            PreferenceRow(
-                                pastel = null,
-                                icon = "trash-2",
-                                title = "Elimina dati",
-                                subtitle = "Gestisci dati locali e backup sul cloud",
-                                danger = true,
-                            ) {
-                                deleteStep = 1
-                            }
-                        }
-
-                        Text(
-                            text = "TurniSync · ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            color = TextSecondary,
-                        )
-
-                        Spacer(Modifier.height(116.dp))
                         }
                     }
                 }

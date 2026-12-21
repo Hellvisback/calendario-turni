@@ -104,16 +104,72 @@ fun TurniModelsScreen(
     }
     BackHandler(!editing) { onDismiss() }
 
+    val layout = rememberTurniLayoutMetrics()
+    val isWide = layout.isTabletLandscape
+    val isTabPort = layout.isTabletPortrait
+    val createLabel = when (tab) {
+        0 -> "Nuovo modello"
+        1 -> "Nuovo lavoro"
+        2 -> "Nuova rotazione"
+        else -> "Nuova etichetta"
+    }
+    val onCreateClick: () -> Unit = {
+        when (tab) {
+            0 -> startNewShift()
+            1 -> if (ShiftRepository.workProfiles.size < 20) {
+                work = WorkProfile(
+                    id = UUID.randomUUID().toString(),
+                    name = "",
+                    colorHex = pickBestDefaultColor(
+                        ShiftRepository.workProfiles.map { it.colorHex },
+                        dark = TurniThemeState.dark,
+                    ),
+                    isDefault = false,
+                    weeklyHours = 0,
+                    minRestHoursBetweenShifts = 0,
+                    maxConsecutiveWorkDays = 0,
+                ) to true
+            }
+            2 -> if (ShiftRepository.rotations.size < 50) {
+                cycle = ShiftRotation(
+                    id = UUID.randomUUID().toString(),
+                    name = "",
+                    totalDays = 7,
+                    daySequence = List(7) { "" },
+                    workProfileId = activeProfileId,
+                )
+            }
+            3 -> if (ShiftRepository.activeDayTags.size < 500) {
+                creatingTag = true
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(ObsidianBackground)) {
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .widthIn(max = 720.dp)
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp),
+                .then(
+                    when {
+                        isWide -> Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(start = 4.dp, end = 24.dp)
+                        isTabPort -> Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp)
+                        else -> Modifier
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp)
+                    },
+                ),
         ) {
             Row(
                 modifier = Modifier
@@ -147,6 +203,15 @@ fun TurniModelsScreen(
                     text = headerCountLabel,
                     color = headerPastel.sourceColor,
                 )
+                if (isWide) {
+                    CloudButton(
+                        label = createLabel,
+                        icon = "plus",
+                        onClick = onCreateClick,
+                        singleLine = true,
+                        modifier = Modifier.widthIn(min = 164.dp, max = 220.dp),
+                    )
+                }
             }
 
             SlidingSegmentBar(
@@ -158,6 +223,7 @@ fun TurniModelsScreen(
                 ),
                 selectedIndex = tab,
                 onSelect = { tab = it },
+                modifier = if (isWide) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier,
             )
 
             Spacer(Modifier.height(12.dp))
@@ -207,12 +273,33 @@ fun TurniModelsScreen(
                                         }
                                     }
                                 }
-                                items(definitions, key = { it.id }) { definition ->
-                                    ShiftCatalogCard(
-                                        definition = definition,
-                                        onEdit = { shift = definition },
-                                        modifier = Modifier.animateItem(),
-                                    )
+                                if (isWide) {
+                                    items(
+                                        definitions.chunked(2),
+                                        key = { pair -> "shift-row-${pair.joinToString("-") { it.id }}" },
+                                    ) { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().animateItem(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            pair.forEach { definition ->
+                                                ShiftCatalogCard(
+                                                    definition = definition,
+                                                    onEdit = { shift = definition },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                } else {
+                                    items(definitions, key = { it.id }) { definition ->
+                                        ShiftCatalogCard(
+                                            definition = definition,
+                                            onEdit = { shift = definition },
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                    }
                                 }
                                 items(otherProfileGroups, key = { (profile, _) -> "other-${profile.id}" }) { (otherProfile, otherShifts) ->
                                     OtherProfileShiftsCard(
@@ -236,17 +323,43 @@ fun TurniModelsScreen(
                                     )
                                 }
                             }
-                            1 -> items(profiles, key = { it.id }) { profile ->
-                                WorkProfileCatalogCard(
-                                    profile = profile,
-                                    isActive = profile.id == ShiftRepository.activeWorkProfileId,
-                                    onEdit = { work = profile to false },
-                                    onOpenCalendar = {
-                                        ShiftRepository.setActiveWorkProfile(profile.id)
-                                        onDismiss()
-                                    },
-                                    modifier = Modifier.animateItem(),
-                                )
+                            1 -> if (isWide) {
+                                items(
+                                    profiles.chunked(2),
+                                    key = { pair -> "work-row-${pair.joinToString("-") { it.id }}" },
+                                ) { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().animateItem(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        pair.forEach { profile ->
+                                            WorkProfileCatalogCard(
+                                                profile = profile,
+                                                isActive = profile.id == ShiftRepository.activeWorkProfileId,
+                                                onEdit = { work = profile to false },
+                                                onOpenCalendar = {
+                                                    ShiftRepository.setActiveWorkProfile(profile.id)
+                                                    onDismiss()
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            } else {
+                                items(profiles, key = { it.id }) { profile ->
+                                    WorkProfileCatalogCard(
+                                        profile = profile,
+                                        isActive = profile.id == ShiftRepository.activeWorkProfileId,
+                                        onEdit = { work = profile to false },
+                                        onOpenCalendar = {
+                                            ShiftRepository.setActiveWorkProfile(profile.id)
+                                            onDismiss()
+                                        },
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
                             }
                             2 -> {
                                 if (rotations.isEmpty()) {
@@ -258,16 +371,41 @@ fun TurniModelsScreen(
                                         ) {}
                                     }
                                 }
-                                items(rotations, key = { it.id }) { rotation ->
-                                    RotationCatalogCard(
-                                        rotation = rotation,
-                                        preferred = rotation.id == ShiftRepository.defaultRotationId,
-                                        onToggleDefault = {
-                                            ShiftRepository.toggleDefaultRotation(rotation.id)
-                                        },
-                                        onEdit = { cycle = rotation },
-                                        modifier = Modifier.animateItem(),
-                                    )
+                                if (isWide) {
+                                    items(
+                                        rotations.chunked(2),
+                                        key = { pair -> "rot-row-${pair.joinToString("-") { it.id }}" },
+                                    ) { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().animateItem(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            pair.forEach { rotation ->
+                                                RotationCatalogCard(
+                                                    rotation = rotation,
+                                                    preferred = rotation.id == ShiftRepository.defaultRotationId,
+                                                    onToggleDefault = {
+                                                        ShiftRepository.toggleDefaultRotation(rotation.id)
+                                                    },
+                                                    onEdit = { cycle = rotation },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                } else {
+                                    items(rotations, key = { it.id }) { rotation ->
+                                        RotationCatalogCard(
+                                            rotation = rotation,
+                                            preferred = rotation.id == ShiftRepository.defaultRotationId,
+                                            onToggleDefault = {
+                                                ShiftRepository.toggleDefaultRotation(rotation.id)
+                                            },
+                                            onEdit = { cycle = rotation },
+                                            modifier = Modifier.animateItem(),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -275,52 +413,19 @@ fun TurniModelsScreen(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(ObsidianBackground)
-                    .padding(top = 4.dp, bottom = 10.dp),
-            ) {
-                CloudButton(
-                    label = when (tab) {
-                        0 -> "Nuovo modello"
-                        1 -> "Nuovo lavoro"
-                        2 -> "Nuova rotazione"
-                        else -> "Nuova etichetta"
-                    },
-                    icon = "plus",
-                    onClick = {
-                        when (tab) {
-                            0 -> startNewShift()
-                            1 -> if (ShiftRepository.workProfiles.size < 20) {
-                                work = WorkProfile(
-                                    id = UUID.randomUUID().toString(),
-                                    name = "",
-                                    colorHex = pickBestDefaultColor(
-                                        ShiftRepository.workProfiles.map { it.colorHex },
-                                        dark = TurniThemeState.dark,
-                                    ),
-                                    isDefault = false,
-                                    weeklyHours = 0,
-                                    minRestHoursBetweenShifts = 0,
-                                    maxConsecutiveWorkDays = 0,
-                                ) to true
-                            }
-                            2 -> if (ShiftRepository.rotations.size < 50) {
-                                cycle = ShiftRotation(
-                                    id = UUID.randomUUID().toString(),
-                                    name = "",
-                                    totalDays = 7,
-                                    daySequence = List(7) { "" },
-                                    workProfileId = activeProfileId,
-                                )
-                            }
-                            3 -> if (ShiftRepository.activeDayTags.size < 500) {
-                                creatingTag = true
-                            }
-                        }
-                    },
-                )
+            if (!isWide) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ObsidianBackground)
+                        .padding(top = 4.dp, bottom = 10.dp),
+                ) {
+                    CloudButton(
+                        label = createLabel,
+                        icon = "plus",
+                        onClick = onCreateClick,
+                    )
+                }
             }
         }
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.turni.calendario.model.ShiftRotation
 import com.turni.calendario.repository.LocalDatabaseStore
 import com.turni.calendario.ui.components.TurniDock
+import com.turni.calendario.ui.components.TurniNavRail
 import com.turni.calendario.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -67,8 +68,10 @@ fun MainScreen() {
             editRequest.value = 0
         }
     }
+    val layout = rememberTurniLayoutMetrics()
+    val useNavRail = layout.isTabletLandscape
     BackHandler(route != "calendar" && !subScreen) { route = "calendar" }
-    Box(Modifier.fillMaxSize().background(ObsidianBackground)) {
+    val destinationContent: @Composable BoxScope.() -> Unit = {
         AnimatedContent(if(route=="calendar"||route=="report")"primary" else route, transitionSpec = {
             // Destinations fill the same viewport: avoid remeasuring both trees on every slide frame.
             fadeIn(tween(220)) with fadeOut(tween(140)) using null
@@ -94,6 +97,7 @@ fun MainScreen() {
         RetainedDestination(visible=route=="calendar") {
             savedScreens.SaveableStateProvider("retained-calendar") {
                 CalendarDestination(active=route=="calendar",editRequest=editRequest,
+                    toggleEditOnRequest=useNavRail,
                     onEditModeActiveChanged={editMode.value=it;if(!it)editRequest.value=0},onOpenSettings={route="altro"},
                     onNavigateToTurni={tab->turniInitialTab=tab;turniTabKey++;route="turni";subScreen=false;editMode.value=false;editRequest.value=0})
             }
@@ -108,21 +112,23 @@ fun MainScreen() {
         com.turni.calendario.ui.components.AnimatedStatusPopup(message=loadWarning,
             type=com.turni.calendario.ui.components.PopupType.ERROR,onDismiss={loadWarning=null},
             modifier=Modifier.align(Alignment.TopCenter))
-        MainDockVisibility(visible = { (route == "calendar" || route == "report" || (route=="altro"&&!subScreen)) && !editMode.value },
-            enter = slideInVertically(spring(.92f, 380f)) { it } + fadeIn(tween(220)),
-            exit = slideOutVertically(spring(1f, 520f)) { it } + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                TurniDock(calendarSelected = route == "calendar",primarySelected=route!="altro",
-                    onCalendar = { route = "calendar"; subScreen = false },
-                    onStatistics = { route = "report"; subScreen = false },
-                    onEdit = {
-                        // A tap during the dock's exit must open the visible calendar editor.
-                        route = "calendar"; subScreen = false
-                        editMode.value = true; editRequest.value++
-                    },
-                    onModels = { route = "turni"; subScreen = false },
-                    modifier = Modifier.navigationBarsPadding().padding(bottom = 0.dp))
+        if (!useNavRail) {
+            MainDockVisibility(visible = { (route == "calendar" || route == "report" || (route=="altro"&&!subScreen)) && !editMode.value },
+                enter = slideInVertically(spring(.92f, 380f)) { it } + fadeIn(tween(220)),
+                exit = slideOutVertically(spring(1f, 520f)) { it } + fadeOut(tween(160)),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    TurniDock(calendarSelected = route == "calendar",primarySelected=route!="altro",
+                        onCalendar = { route = "calendar"; subScreen = false },
+                        onStatistics = { route = "report"; subScreen = false },
+                        onEdit = {
+                            // A tap during the dock's exit must open the visible calendar editor.
+                            route = "calendar"; subScreen = false
+                            editMode.value = true; editRequest.value++
+                        },
+                        onModels = { route = "turni"; subScreen = false },
+                        modifier = Modifier.navigationBarsPadding().padding(bottom = 0.dp))
+                }
             }
         }
         autoRestore?.let { event ->
@@ -131,6 +137,40 @@ fun MainScreen() {
                 onConsumed = { LocalDatabaseStore.consumeAutoRestoreEvent() },
             )
         }
+    }
+    if (useNavRail) {
+        Row(Modifier.fillMaxSize().background(ObsidianBackground)) {
+            AnimatedVisibility(
+                visible = !subScreen,
+                enter = slideInHorizontally(spring(.92f, 380f)) { -it } + fadeIn(tween(200)),
+                exit = slideOutHorizontally(spring(1f, 480f)) { -it } + fadeOut(tween(160)),
+            ) {
+                TurniNavRail(
+                    calendarSelected = route == "calendar",
+                    statisticsSelected = route == "report",
+                    editModeActive = route == "calendar" && editMode.value,
+                    modelsSelected = route == "turni",
+                    settingsSelected = route == "altro",
+                    onCalendar = { route = "calendar"; subScreen = false },
+                    onStatistics = { route = "report"; subScreen = false },
+                    onEdit = {
+                        if (route == "calendar") {
+                            editRequest.value++
+                        } else {
+                            route = "calendar"
+                            subScreen = false
+                            editMode.value = true
+                            editRequest.value++
+                        }
+                    },
+                    onModels = { route = "turni"; subScreen = false },
+                    onSettings = { route = "altro"; subScreen = false },
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxHeight(), content = destinationContent)
+        }
+    } else {
+        Box(Modifier.fillMaxSize().background(ObsidianBackground), content = destinationContent)
     }
 }
 
@@ -261,8 +301,8 @@ private fun AutoRestoreBannerOverlay(
 
 /** Editing state invalidates its destination and dock, never the root navigation tree. */
 @Composable
-private fun CalendarDestination(active:Boolean,editRequest:State<Int>,onEditModeActiveChanged:(Boolean)->Unit,onOpenSettings:()->Unit,onNavigateToTurni:(Int)->Unit){
-    CalendarScreen(active=active,editRequest=editRequest.value,onEditModeActiveChanged=onEditModeActiveChanged,onOpenSettings=onOpenSettings,onNavigateToTurni=onNavigateToTurni)
+private fun CalendarDestination(active:Boolean,editRequest:State<Int>,onEditModeActiveChanged:(Boolean)->Unit,onOpenSettings:()->Unit,onNavigateToTurni:(Int)->Unit,toggleEditOnRequest:Boolean=false){
+    CalendarScreen(active=active,editRequest=editRequest.value,onEditModeActiveChanged=onEditModeActiveChanged,onOpenSettings=onOpenSettings,onNavigateToTurni=onNavigateToTurni,toggleEditOnRequest=toggleEditOnRequest)
 }
 @Composable
 private fun MainDockVisibility(visible:()->Boolean,enter:EnterTransition,exit:ExitTransition,modifier:Modifier,content:@Composable AnimatedVisibilityScope.()->Unit){
