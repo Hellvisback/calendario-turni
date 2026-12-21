@@ -107,7 +107,10 @@ fun TurniModelsScreen(
     Box(Modifier.fillMaxSize().background(ObsidianBackground)) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .align(Alignment.TopCenter)
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .fillMaxHeight()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp),

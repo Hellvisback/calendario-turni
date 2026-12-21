@@ -416,6 +416,8 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                     // Clean Compact Top Bar + GPU-driven continuous progress line
                     Column(
                         modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .widthIn(max = 680.dp)
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 5.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -829,7 +831,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                             // ─── CHAPTER 3: Real Hands-On Interactive Practice ───────────────────
                             // Magnetic scroll detent pauses here; user taps "Modifica turni" to morph
                             // the calendar dynamically into full interactive Edit Mode!
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = stableViewportHeight)
@@ -842,7 +844,14 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                                 recomputeAnchors()
                                             }
                                         }
-                                    }
+                                    },
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 680.dp)
+                                    .fillMaxWidth()
+                                    .heightIn(min = stableViewportHeight)
                                     .padding(horizontal = 16.dp),
                                 verticalArrangement = Arrangement.SpaceBetween,
                             ) {
@@ -938,6 +947,7 @@ internal fun DynamicFirstRunScreen(onSwitchToClassic: () -> Unit) {
                                         onClick = { if (!isPracticeEditLocked) scrollToChapter(4) },
                                     )
                                 }
+                            }
                             }
 
                             // Generous breathable clearance so Ch3 glide-up settles cleanly before TurniDock rises in Ch4
@@ -1457,38 +1467,53 @@ private fun ScrollyChapterSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (bottomContent != null) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (minHeight != Dp.Unspecified) Modifier.heightIn(min = minHeight) else Modifier)
-                .background(ObsidianBackground)
-                .padding(horizontal = 16.dp)
-                .padding(top = topPadding, bottom = bottomPadding),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .background(ObsidianBackground),
+            contentAlignment = Alignment.TopCenter,
         ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = 680.dp)
                     .fillMaxWidth()
-                    .padding(bottom = 14.dp),
+                    .then(if (minHeight != Dp.Unspecified) Modifier.heightIn(min = minHeight) else Modifier)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = topPadding, bottom = bottomPadding),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                    content = content,
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = bottomContent,
+                )
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ObsidianBackground),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = topPadding, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(itemSpacing),
                 content = content,
             )
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = bottomContent,
-            )
         }
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ObsidianBackground)
-                .padding(horizontal = 16.dp)
-                .padding(top = topPadding, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(itemSpacing),
-            content = content,
-        )
     }
 }
 

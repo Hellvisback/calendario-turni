@@ -129,7 +129,14 @@ internal fun ClassicFirstRunScreen(onSwitchToDynamic: () -> Unit = {}) {
                         }
                     } else null
                 }
-                Column(Modifier.fillMaxSize().padding(horizontal=20.dp,vertical=8.dp)) {
+                Column(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .widthIn(max=680.dp)
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .padding(horizontal=20.dp,vertical=8.dp),
+                ) {
                     Row(Modifier.fillMaxWidth().heightIn(min=42.dp),verticalAlignment=Alignment.CenterVertically) {
                         if(step>0)Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(ObsidianSurface).bouncyClickable(!finishing) {FirstRunStore.goTo(context,step-1)},contentAlignment=Alignment.Center) {SiteIcon("arrow-left","Indietro",Modifier.size(22.dp))}
                         else SiteIcon("calendar",null,Modifier.size(28.dp),BrandInk)

@@ -455,14 +455,14 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
         }
         AnimatedVisibility(selectedDate!=null&&!editing&&eraseDate==null,enter=slideInVertically(spring(.9f,340f)){(56*density).roundToInt()}+fadeIn(),
             exit=slideOutVertically(spring(1f,440f)){(56*density).roundToInt()}+fadeOut(),
-            modifier=Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=17.dp).keyboardAwarePanelClearance(96.dp)) {
+            modifier=Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=17.dp).keyboardAwarePanelClearance(if(layout.isLandscapePhone)76.dp else 96.dp)) {
             NativeDayCard(lastDate,onClose={selectedDate=null},
                 onFeedback={feedback=it},onDateChange={lastDate=it;selectedDate=it;if(YearMonth.from(it)!=month)monthKey=YearMonth.from(it).toString()},
                 onNavigateToTurni=onNavigateToTurni)
         }
         AnimatedVisibility(editing,enter=slideInVertically(spring(.95f,380f)){it}+fadeIn(),
             exit=slideOutVertically(spring(1f,420f)){it}+fadeOut(),
-            modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=8.dp).padding(bottom=6.dp)) {
+            modifier=Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=if(layout.isTablet)20.dp else 8.dp).padding(bottom=if(layout.isTablet)12.dp else 6.dp).then(if(layout.isTablet||layout.isLandscapePhone)Modifier.widthIn(max=760.dp).fillMaxWidth() else Modifier)) {
             NativeEditToolbar(mode,brush,rotationId,editTool,onTool={editTool=if(editTool==it)null else it;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onMode={mode=it;editTool=null;anchor=null;rangeEnd=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onBrush={brush=it;editTool=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null;anchor=null;rangeEnd=null},
                 onRotation={rotationId=it;editTool=null;eraseAnchor=null;bellAnchor=null;rangeGesture=null},onUndo={if(ShiftRepository.undo()){rangeGesture=null;eraseAnchor=null;bellAnchor=null;anchor=null;rangeEnd=null;feedback=ActionFeedback("Modifica annullata",false)}},onClose={closeEditor()},onNavigateToTurni=onNavigateToTurni)
         }

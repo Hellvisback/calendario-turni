@@ -621,9 +621,11 @@ internal fun PinnedRealTurniSyncStage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(compactBg),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(
                     modifier = Modifier
+                        .widthIn(max = 680.dp)
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 8.dp)
                         .clip(RoundedCornerShape(14.dp))
@@ -729,10 +731,14 @@ internal fun PinnedRealTurniSyncStage(
                     )
                 }
 
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     // Core measured stage area (measured without the translucent lower feather skirt)
                     Column(
                         modifier = Modifier
+                            .widthIn(max = 680.dp)
                             .fillMaxWidth()
                             .onSizeChanged { s ->
                                 if (s.height > 0) onCoreMeasuredHeightPx(s.height)
