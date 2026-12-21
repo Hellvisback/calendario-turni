@@ -344,7 +344,7 @@ internal fun calendarShiftLayout(availableHeight: Float, shiftCount: Int, fontSc
 internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolean,mode:CalendarEditMode,
     brush:String,rotationId:String,anchor:LocalDate?,rangeEnd:LocalDate?,modifier:Modifier,
     paintRequest:CalendarPaintRequest?=null,editSession:Long=0L,editProgress:State<Float>,animate:Boolean=true,onPaintConsumed:(Long)->Unit={},onClick:(LocalDate)->Unit,onPreview:(LocalDate)->Unit,longPressEnabled:Boolean=true,onLongClick:((LocalDate)->Unit)?=null,
-    previewData:CalendarGridPreview?=null,editingBottomInset:Dp=136.dp,hatchAnimatedSweep:Boolean=false,keepExtrasInEditMode:Boolean=false,hatchHeaderOffset:Dp=0.dp) {
+    previewData:CalendarGridPreview?=null,editingBottomInset:Dp=136.dp,hatchAnimatedSweep:Boolean=false,keepExtrasInEditMode:Boolean=false,hatchHeaderOffset:Dp=0.dp,minWeekHeight:Dp=0.dp) {
     val days=previewData?.days ?: remember(month,ShiftRepository.appPreferences.weekStartMonday){getMonthGridDays(month,ShiftRepository.appPreferences.weekStartMonday)}
     val defs by if(previewData!=null)rememberUpdatedState(previewData.definitions.associateBy{it.id})
         else remember{derivedStateOf{ShiftRepository.shiftDefinitions.associateBy{it.id}}}
@@ -502,7 +502,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
             val cellWidth=size.width/7
             val gridHeight=(size.height-editingBottomInset.toPx()*editReveal).coerceAtLeast(1f)
             val totalRows=(days.size/7).coerceAtLeast(1)
-            val cellHeight=gridHeight/totalRows
+            val cellHeight=maxOf(gridHeight/totalRows,minWeekHeight.toPx())
             val radius=20.dp.toPx()
             viewport.reset()
             viewport.apply{moveTo(0f,0f);lineTo(size.width,0f);lineTo(size.width,gridHeight-radius);quadraticBezierTo(size.width,gridHeight,size.width-radius,gridHeight);lineTo(radius,gridHeight);quadraticBezierTo(0f,gridHeight,0f,gridHeight-radius);close()}

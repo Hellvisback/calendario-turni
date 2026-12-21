@@ -241,11 +241,31 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
             }
         }
     }
+    val layout = rememberTurniLayoutMetrics()
+    val horizontalPad = when {
+        layout.isTablet -> 20.dp
+        layout.isCompactWidth -> 6.dp
+        else -> 8.dp
+    }
+    val topBarHeight = if (layout.isLandscapePhone) 44.dp else 56.dp
+    val weekdayHeaderHeight = if (layout.isLandscapePhone) 22.dp else 28.dp
+    val gridBottomPadding = if (layout.isLandscapePhone) 52.dp else 62.dp
+    val calendarMaxWidth = if (layout.isTablet) 920.dp else Dp.Unspecified
+    val minLandscapeWeekHeight = 94.dp
     Box(Modifier.fillMaxSize().background(ObsidianBackground)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal=8.dp)) {
-            Row(Modifier.fillMaxWidth().height(56.dp),verticalAlignment=Alignment.CenterVertically) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal=horizontalPad),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                Modifier
+                    .then(if (calendarMaxWidth != Dp.Unspecified) Modifier.widthIn(max = calendarMaxWidth) else Modifier)
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+            Row(Modifier.fillMaxWidth().height(topBarHeight),verticalAlignment=Alignment.CenterVertically) {
                 Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
-                    IconButton(onClick={changeMonth(-1)},modifier=Modifier.size(32.dp)){SiteIcon("chevron-left","Mese precedente",Modifier.size(21.dp))}
+                    IconButton(onClick={changeMonth(-1)},modifier=Modifier.size(if(layout.isCompactWidth)30.dp else 32.dp)){SiteIcon("chevron-left","Mese precedente",Modifier.size(21.dp))}
                     Row(
                         modifier = Modifier.weight(1f, fill = false),
                         verticalAlignment = Alignment.CenterVertically,
@@ -254,7 +274,7 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                             month.month.getDisplayName(TextStyle.FULL, Locale.ITALIAN)
                                 .replaceFirstChar { it.titlecase(Locale.ITALIAN) },
                             color = TextPrimary,
-                            fontSize = 18.sp,
+                            fontSize = if (layout.isCompactWidth) 16.5.sp else 18.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -262,14 +282,14 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                         )
                         Text(
                             "${month.year}",
-                            Modifier.padding(start = 8.dp),
+                            Modifier.padding(start = if (layout.isCompactWidth) 5.dp else 8.dp),
                             color = TextSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Normal,
                             maxLines = 1,
                         )
                     }
-                    IconButton(onClick={changeMonth(1)},modifier=Modifier.size(32.dp)){SiteIcon("chevron-right","Mese successivo",Modifier.size(21.dp))}
+                    IconButton(onClick={changeMonth(1)},modifier=Modifier.size(if(layout.isCompactWidth)30.dp else 32.dp)){SiteIcon("chevron-right","Mese successivo",Modifier.size(21.dp))}
                     AnimatedVisibility(
                         visibleState=todayButtonState,
                         enter=fadeIn(tween(240))+expandHorizontally(spring(1f,550f),expandFrom=Alignment.Start)+slideInVertically(tween(280)){it/5},
@@ -292,14 +312,14 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                     }
                 }
                 if(!editing){
-                    Row(Modifier.widthIn(max=132.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.End){
+                    Row(Modifier.widthIn(max=if(layout.isCompactWidth)118.dp else 132.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.End){
                     Box {
-                        Row(Modifier.widthIn(max=if(todayButtonState.currentState||todayButtonState.targetState)64.dp else 96.dp).heightIn(min=44.dp).bouncyClickable{
+                        Row(Modifier.widthIn(max=if(todayButtonState.currentState||todayButtonState.targetState)(if(layout.isCompactWidth)56.dp else 64.dp) else (if(layout.isCompactWidth)84.dp else 96.dp)).heightIn(min=if(layout.isLandscapePhone)40.dp else 44.dp).bouncyClickable{
                             if(!workMenu && SystemClock.uptimeMillis() - lastWorkMenuDismissMs > 260L) {
                                 workMenu = true
                             }
-                        }.padding(horizontal=5.dp),
-                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        }.padding(horizontal=if(layout.isCompactWidth)3.dp else 5.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(layout.isCompactWidth)3.dp else 4.dp)) {
                             Icon(workProfileIcon(ShiftRepository.activeWorkProfile.iconKey),null,tint=TextSecondary,modifier=Modifier.size(16.dp))
                             Text(ShiftRepository.activeWorkProfile.name,color=TextSecondary,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
@@ -317,11 +337,11 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                             }
                         )
                     }
-                    IconButton(onClick=onOpenSettings,modifier=Modifier.size(36.dp)){SiteIcon("settings","Impostazioni",Modifier.size(21.dp))}
+                    IconButton(onClick=onOpenSettings,modifier=Modifier.size(if(layout.isCompactWidth)32.dp else 36.dp)){SiteIcon("settings","Impostazioni",Modifier.size(21.dp))}
                     }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(bottom=62.dp)
+            Box(Modifier.weight(1f).fillMaxWidth().padding(bottom=gridBottomPadding)
                 .clip(RoundedCornerShape(20.dp)).onSizeChanged{width=it.width.toFloat()}
                 .pointerInput(monthKey,editing){
                     val velocity=VelocityTracker()
@@ -338,12 +358,16 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                 val weekHeaderBg=CalendarSurface;val weekHeaderWeekendBg=CalendarWeekend;val weekHeaderBrand=ObsidianPrimary;val weekHeaderDark=TurniThemeState.dark
                 val weekStartMon=ShiftRepository.appPreferences.weekStartMonday
                 for(delta in -1..1) {
-                    key(month.plusMonths(delta.toLong())) {
+                    val pageMonth = month.plusMonths(delta.toLong())
+                    key(pageMonth) {
                     var gridHeightPx by remember { mutableStateOf(0f) }
                     val gridBottomInsetPx=with(LocalDensity.current){136.dp.toPx()}
+                    val weekCount = remember(pageMonth, weekStartMon) {
+                        (getMonthGridDays(pageMonth, weekStartMon).size / 7).coerceAtLeast(1)
+                    }
                     Column(Modifier.fillMaxSize().graphicsLayer{translationX=delta*width+drag.value}) {
                         Row(
-                            Modifier.fillMaxWidth().height(28.dp).drawBehind{
+                            Modifier.fillMaxWidth().height(weekdayHeaderHeight).drawBehind{
                                 drawRect(weekHeaderBg)
                                 val cellW=size.width/7f
                                 for(column in 0 until 7){
@@ -364,29 +388,69 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                         ){
                             days.forEachIndexed { _, day ->
                                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment=Alignment.Center) {
-                                    Text(day,color=TextSecondary,fontSize=12.sp,textAlign=TextAlign.Center)
+                                    Text(day,color=TextSecondary,fontSize=if(layout.isLandscapePhone)11.sp else 12.sp,textAlign=TextAlign.Center)
                                 }
                             }
                         }
+                        val onLongClickHandler: (LocalDate) -> Unit = { date ->
+                            if(editTool=="eraser"){
+                                eraseAnchor=date;bellAnchor=null;anchor=null;rangeEnd=null;rangeGesture=null
+                                feedback=ActionFeedback("Inizio selezionato · tocca l’ultimo giorno da cancellare")
+                            }else if(editTool=="bell"){
+                                bellAnchor=date;eraseAnchor=null;anchor=null;rangeEnd=null;rangeGesture=null
+                                feedback=ActionFeedback("Inizio reperibilità · tocca l’ultimo giorno")
+                            }else{
+                                rangeGesture=mode;anchor=date;rangeEnd=null;eraseAnchor=null;bellAnchor=null
+                                feedback=ActionFeedback(if(mode==CalendarEditMode.ADD)"Inizio selezionato · aggiungi turni fino all’ultimo giorno" else "Inizio selezionato · tocca l’ultimo giorno del periodo")
+                            }
+                        }
+                        val effectiveMode = if(eraseAnchor!=null||bellAnchor!=null||rangeGesture!=null)CalendarEditMode.RANGE else mode
+                        val effectiveBrush = when{eraseAnchor!=null->"eraser";bellAnchor!=null->"bell";else->brush}
+                        val effectiveAnchor = eraseAnchor?:bellAnchor?:anchor
+                        val effectiveRangeEnd = if(eraseAnchor!=null||bellAnchor!=null)null else rangeEnd
+                        val longPressEnabled = editing&&(editTool=="eraser"||editTool=="bell"||mode==CalendarEditMode.REPLACE||mode==CalendarEditMode.ADD)
                         // Keep the callback present: nullable branches here replace the page and its wave state.
-                        NativeMonthGrid(month.plusMonths(delta.toLong()),selectedDate,editing,if(eraseAnchor!=null||bellAnchor!=null||rangeGesture!=null)CalendarEditMode.RANGE else mode,when{eraseAnchor!=null->"eraser";bellAnchor!=null->"bell";else->brush},rotationId,eraseAnchor?:bellAnchor?:anchor,if(eraseAnchor!=null||bellAnchor!=null)null else rangeEnd,
-                            Modifier.weight(1f).fillMaxWidth().onSizeChanged{gridHeightPx=it.height.toFloat()},
-                            paintRequest=paintRequest,editSession=editSession,editProgress=editProgress,animate=delta==0,onPaintConsumed={sequence->if(paintRequest?.sequence==sequence)paintRequest=null},onClick={dayClick(it)},onPreview={if(editing&&mode==CalendarEditMode.RANGE&&anchor!=null&&editTool!="eraser"&&editTool!="bell")rangeEnd=it},
-                            longPressEnabled=editing&&(editTool=="eraser"||editTool=="bell"||mode==CalendarEditMode.REPLACE||mode==CalendarEditMode.ADD),onLongClick={date->
-                                if(editTool=="eraser"){
-                                    eraseAnchor=date;bellAnchor=null;anchor=null;rangeEnd=null;rangeGesture=null
-                                    feedback=ActionFeedback("Inizio selezionato · tocca l’ultimo giorno da cancellare")
-                                }else if(editTool=="bell"){
-                                    bellAnchor=date;eraseAnchor=null;anchor=null;rangeEnd=null;rangeGesture=null
-                                    feedback=ActionFeedback("Inizio reperibilità · tocca l’ultimo giorno")
-                                }else{
-                                    rangeGesture=mode;anchor=date;rangeEnd=null;eraseAnchor=null;bellAnchor=null
-                                    feedback=ActionFeedback(if(mode==CalendarEditMode.ADD)"Inizio selezionato · aggiungi turni fino all’ultimo giorno" else "Inizio selezionato · tocca l’ultimo giorno del periodo")
+                        if (layout.isLandscapePhone) {
+                            val scrollState = rememberScrollState()
+                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                                val minGridHeight = minLandscapeWeekHeight * weekCount + if (editing) 136.dp else 0.dp
+                                val targetHeight = maxOf(maxHeight, minGridHeight)
+                                Box(Modifier.fillMaxSize().verticalScroll(scrollState)) {
+                                    NativeMonthGrid(
+                                        pageMonth, selectedDate, editing, effectiveMode, effectiveBrush, rotationId,
+                                        effectiveAnchor, effectiveRangeEnd,
+                                        Modifier.fillMaxWidth().height(targetHeight).onSizeChanged { gridHeightPx = it.height.toFloat() },
+                                        paintRequest = paintRequest, editSession = editSession, editProgress = editProgress,
+                                        animate = delta == 0,
+                                        onPaintConsumed = { sequence -> if (paintRequest?.sequence == sequence) paintRequest = null },
+                                        onClick = { dayClick(it) },
+                                        onPreview = { if (editing && mode == CalendarEditMode.RANGE && anchor != null && editTool != "eraser" && editTool != "bell") rangeEnd = it },
+                                        longPressEnabled = longPressEnabled,
+                                        onLongClick = onLongClickHandler,
+                                        hatchHeaderOffset = weekdayHeaderHeight,
+                                        minWeekHeight = minLandscapeWeekHeight,
+                                    )
                                 }
-                            },hatchHeaderOffset=28.dp)
+                            }
+                        } else {
+                            NativeMonthGrid(
+                                pageMonth, selectedDate, editing, effectiveMode, effectiveBrush, rotationId,
+                                effectiveAnchor, effectiveRangeEnd,
+                                Modifier.weight(1f).fillMaxWidth().onSizeChanged { gridHeightPx = it.height.toFloat() },
+                                paintRequest = paintRequest, editSession = editSession, editProgress = editProgress,
+                                animate = delta == 0,
+                                onPaintConsumed = { sequence -> if (paintRequest?.sequence == sequence) paintRequest = null },
+                                onClick = { dayClick(it) },
+                                onPreview = { if (editing && mode == CalendarEditMode.RANGE && anchor != null && editTool != "eraser" && editTool != "bell") rangeEnd = it },
+                                longPressEnabled = longPressEnabled,
+                                onLongClick = onLongClickHandler,
+                                hatchHeaderOffset = weekdayHeaderHeight,
+                            )
+                        }
                     }
                     }
                 }
+            }
             }
         }
         AnimatedVisibility(selectedDate!=null&&!editing&&eraseDate==null,enter=slideInVertically(spring(.9f,340f)){(56*density).roundToInt()}+fadeIn(),

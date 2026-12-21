@@ -111,17 +111,19 @@ fun MainScreen() {
         MainDockVisibility(visible = { (route == "calendar" || route == "report" || (route=="altro"&&!subScreen)) && !editMode.value },
             enter = slideInVertically(spring(.92f, 380f)) { it } + fadeIn(tween(220)),
             exit = slideOutVertically(spring(1f, 520f)) { it } + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.BottomCenter)) {
-            TurniDock(calendarSelected = route == "calendar",primarySelected=route!="altro",
-                onCalendar = { route = "calendar"; subScreen = false },
-                onStatistics = { route = "report"; subScreen = false },
-                onEdit = {
-                    // A tap during the dock's exit must open the visible calendar editor.
-                    route = "calendar"; subScreen = false
-                    editMode.value = true; editRequest.value++
-                },
-                onModels = { route = "turni"; subScreen = false },
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 0.dp))
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                TurniDock(calendarSelected = route == "calendar",primarySelected=route!="altro",
+                    onCalendar = { route = "calendar"; subScreen = false },
+                    onStatistics = { route = "report"; subScreen = false },
+                    onEdit = {
+                        // A tap during the dock's exit must open the visible calendar editor.
+                        route = "calendar"; subScreen = false
+                        editMode.value = true; editRequest.value++
+                    },
+                    onModels = { route = "turni"; subScreen = false },
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = 0.dp))
+            }
         }
         autoRestore?.let { event ->
             AutoRestoreBannerOverlay(

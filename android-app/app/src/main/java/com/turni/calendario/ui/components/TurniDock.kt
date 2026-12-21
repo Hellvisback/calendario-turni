@@ -74,9 +74,21 @@ fun TurniDock(
         if(entranceProgress!=null) evaluateDockEntrance(entranceProgress()).metaballDetach>.015f
         else progress.value>.015f
     }}
+    val layout=rememberTurniLayoutMetrics()
+    val dockHeight=if(layout.isLandscapePhone)76.dp else 92.dp
     val body=DockBody;val active=DockSelected
-    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal=8.dp).height(92.dp),contentAlignment=Alignment.Center){
-        val width=maxWidth.value;val scale=width/380f;val left=width*.425f;val right=width*.575f
+    BoxWithConstraints(
+        modifier.widthIn(max=412.dp).fillMaxWidth().padding(horizontal=8.dp).height(dockHeight),
+        contentAlignment=Alignment.Center
+    ){
+        val width=maxWidth.value
+        val height=maxHeight.value
+        val halfHeight=height/2f
+        val scale=minOf(width/380f,height/92f,1.08f)
+        val centerX=width*0.5f
+        val contourOffsetX=(width-380f*scale)*0.5f
+        val left=centerX-28.5f*scale
+        val right=centerX+28.5f*scale
         Canvas(Modifier.fillMaxSize()){
             val ent=entranceProgress?.let{evaluateDockEntrance(it())}
             val contourP=ent?.metaballDetach?:progress.value
@@ -87,19 +99,19 @@ fun TurniDock(
             drawContext.canvas.save();drawContext.canvas.scale(unit,unit)
             if(ent!=null){
                 val s=0.76f+0.24f*ent.pillRise
-                drawContext.canvas.translate(width*0.5f,46f+(1f-ent.pillRise)*22f)
+                drawContext.canvas.translate(centerX,halfHeight+(1f-ent.pillRise)*22f)
                 drawContext.canvas.scale(s,s)
-                drawContext.canvas.translate(-width*0.5f,-46f)
+                drawContext.canvas.translate(-centerX,-halfHeight)
             }
             if(contours!=null){
-                drawContext.canvas.save();drawContext.canvas.translate(0f,46f);drawContext.canvas.scale(scale,scale)
+                drawContext.canvas.save();drawContext.canvas.translate(contourOffsetX,halfHeight);drawContext.canvas.scale(scale,scale)
                 drawPath(contours!!.path(contourP),body.copy(alpha=body.alpha*bodyAlpha));drawContext.canvas.restore()
             }else{
                 // Brief first-frame fallback while the tiny asset is read on IO.
-                drawRoundRect(body.copy(alpha=body.alpha*bodyAlpha),Offset(left-34*scale,46-34*scale),androidx.compose.ui.geometry.Size(right-left+68*scale,68*scale),androidx.compose.ui.geometry.CornerRadius(34*scale))
-                if(calendarSelected&&contourP>0.4f)listOf(left-71*scale,right+71*scale).forEach{drawCircle(body.copy(alpha=body.alpha*contourP),23*scale,Offset(it,46f))}
+                drawRoundRect(body.copy(alpha=body.alpha*bodyAlpha),Offset(left-34*scale,halfHeight-34*scale),androidx.compose.ui.geometry.Size(right-left+68*scale,68*scale),androidx.compose.ui.geometry.CornerRadius(34*scale))
+                if(calendarSelected&&contourP>0.4f)listOf(left-71*scale,right+71*scale).forEach{drawCircle(body.copy(alpha=body.alpha*contourP),23*scale,Offset(it,halfHeight))}
             }
-            drawCircle(active.copy(alpha=activeAlpha.value*bodyAlpha),34*scale-3f,Offset(left+(right-left)*selP,46f));drawContext.canvas.restore()
+            drawCircle(active.copy(alpha=activeAlpha.value*bodyAlpha),34*scale-3f,Offset(left+(right-left)*selP,halfHeight));drawContext.canvas.restore()
         }
         DockAction(
             name="report",label="Statistiche",

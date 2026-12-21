@@ -93,10 +93,14 @@ fun ReportScreen(
     LaunchedEffect(active) { if(!active)picking=null }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
-    val pickerWidth = minOf(280, LocalConfiguration.current.screenWidthDp - 32).dp
-    val leftPickerX = 16.dp
-    val rightPickerX = (screenWidthDp - pickerWidth - 16.dp).coerceAtLeast(16.dp)
+    val layout = rememberTurniLayoutMetrics()
+    val screenWidthDp = layout.screenWidthDp.dp
+    val pickerWidth = minOf(280, layout.screenWidthDp - 32).dp
+    val constrainedContent = layout.isTablet || layout.isLandscapePhone
+    val contentWidthDp = if (constrainedContent) minOf(layout.screenWidthDp.toFloat(), 780f).dp else screenWidthDp
+    val contentStartDp = ((screenWidthDp - contentWidthDp) / 2f).coerceAtLeast(0.dp)
+    val leftPickerX = contentStartDp + if (layout.isCompactWidth) 12.dp else 16.dp
+    val rightPickerX = (contentStartDp + contentWidthDp - pickerWidth - if (layout.isCompactWidth) 12.dp else 16.dp).coerceAtLeast(leftPickerX)
     val pickerX = remember { Animatable(leftPickerX, Dp.VectorConverter) }
     var wasPickingOpen by remember { mutableStateOf(false) }
     LaunchedEffect(picking, pickerField, rightPickerX) {
@@ -216,7 +220,15 @@ fun ReportScreen(
         (if(hasAvailabilityCard) listOf("availability") else emptyList())
     val shapePlan = remember(shapeKeys) { reportShapePlan(shapeKeys) }
     Box(Modifier.fillMaxSize().background(ObsidianBackground).onGloballyPositioned { rootTop=it.boundsInRoot().top }) {
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal=16.dp)) {
+    LazyColumn(
+        Modifier
+            .align(Alignment.TopCenter)
+            .then(if (constrainedContent) Modifier.widthIn(max = 780.dp) else Modifier)
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .statusBarsPadding()
+            .padding(horizontal = if (layout.isCompactWidth) 12.dp else 16.dp)
+    ) {
         item("period-controls") {
         Column {
         Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=14.dp).heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -317,7 +329,12 @@ fun ReportScreen(
             )
         }
         item("hero-gap") { Spacer(Modifier.height(12.dp)) }
-        val metricsPerRow = if (density.fontScale > 1.3f) 1 else 2
+        val metricsPerRow = when {
+            density.fontScale > 1.3f -> 1
+            layout.screenWidthDp >= 840 -> 4
+            layout.screenWidthDp >= 600 -> 3
+            else -> 2
+        }
         val gridCards: List<String> = buildList {
             metrics.forEachIndexed { idx, _ -> add("m:$idx") }
             if (hasOnCallCard) add("oncall")
@@ -384,7 +401,7 @@ fun ReportScreen(
                         }
                     }
                 }
-                if (row.size < metricsPerRow) {
+                repeat(metricsPerRow - row.size) {
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -461,7 +478,7 @@ fun ReportScreen(
             ReportWorkSection(summary,index,workSummaries.lastIndex,ShiftRepository.activeWorkProfileId,progress)
         }
         if(dayTags.isNotEmpty())dayTagReport(tagMetrics,periodKey,onOpenDate)
-        item("dock-clearance") { Spacer(Modifier.height(118.dp)) }
+        item("dock-clearance") { Spacer(Modifier.height(if (layout.isLandscapePhone) 98.dp else 118.dp)) }
     }
     AnimatedVisibility(picking!=null,modifier=Modifier.zIndex(10f).offset { IntOffset(pickerX.value.roundToPx(),dateBottom.roundToInt()) }.width(pickerWidth),
         enter=fadeIn(tween(260))+scaleIn(tween(420,easing=CubicBezierEasing(.16f,1f,.3f,1f)),initialScale=.32f,transformOrigin=TransformOrigin(if(pickerField==0).25f else .75f,0f))+slideInVertically(tween(380)){ -it/6 },
@@ -717,9 +734,19 @@ private fun ReportHero(
     }
     var lastOtherSlice by remember { mutableStateOf<ReportDistributionSlice?>(null) }
     if (selectedOtherSlice != null) lastOtherSlice = selectedOtherSlice
+    val layout = rememberTurniLayoutMetrics()
+    val tightHero = layout.isCompactWidth
     val compactHero = screenWidthDp < 400
-    val arcScale = if (compactHero) 0.84f else 0.94f
-    val kpiEndClearance = if (compactHero) 128.dp else 156.dp
+    val arcScale = when {
+        tightHero -> 0.78f
+        compactHero -> 0.84f
+        else -> 0.94f
+    }
+    val kpiEndClearance = when {
+        tightHero -> 114.dp
+        compactHero -> 128.dp
+        else -> 156.dp
+    }
     val specularAlpha = if (dark) 0.16f else 0.0f
     val sheenMix = if (dark) 0.10f else 0.14f
     val pillBrushes = remember(pigments, boundaries, sheenMix) {
@@ -847,8 +874,13 @@ private fun ReportHero(
 
             // 2. Contenuto testuale pulito a sinistra + legenda e pillole in basso
             Column(
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.padding(
+                    start = if (tightHero) 13.dp else 16.dp,
+                    end = if (tightHero) 13.dp else 16.dp,
+                    top = if (tightHero) 13.dp else 16.dp,
+                    bottom = if (tightHero) 12.dp else 14.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (tightHero) 10.dp else 12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -888,8 +920,8 @@ private fun ReportHero(
                                 value = hours,
                                 animation = animation,
                                 decimal = true,
-                                fontSize = if (largeText) 30.sp else 38.sp,
-                                lineHeight = if (largeText) 34.sp else 40.sp,
+                                fontSize = if (largeText) 30.sp else if (tightHero) 34.sp else 38.sp,
+                                lineHeight = if (largeText) 34.sp else if (tightHero) 36.sp else 40.sp,
                                 letterSpacing = (-1.1).sp,
                                 fontWeight = FontWeight.Bold,
                                 color = titleInk
@@ -920,8 +952,8 @@ private fun ReportHero(
                             ReportAnimatedValue(
                                 value = days.toFloat(),
                                 animation = animation,
-                                fontSize = 20.sp,
-                                lineHeight = 22.sp,
+                                fontSize = if (tightHero) 18.sp else 20.sp,
+                                lineHeight = if (tightHero) 20.sp else 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = titleInk
                             )
@@ -945,8 +977,8 @@ private fun ReportHero(
                             ReportAnimatedValue(
                                 value = assignments.toFloat(),
                                 animation = animation,
-                                fontSize = 20.sp,
-                                lineHeight = 22.sp,
+                                fontSize = if (tightHero) 18.sp else 20.sp,
+                                lineHeight = if (tightHero) 20.sp else 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = titleInk
                             )

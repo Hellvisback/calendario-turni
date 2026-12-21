@@ -72,11 +72,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -315,13 +317,19 @@ fun SettingsScreen(
                     ) {
                         AppearanceSettingsContent()
                     }
-                    SettingsSubScreen.NONE -> Column(
+                    SettingsSubScreen.NONE -> Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .statusBarsPadding()
-                            .verticalScroll(settingsScroll)
-                            .padding(horizontal = 16.dp),
+                            .statusBarsPadding(),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 680.dp)
+                                .fillMaxWidth()
+                                .verticalScroll(settingsScroll)
+                                .padding(horizontal = 16.dp),
+                        ) {
                         PreferenceHeading(title = "Impostazioni", onBack = onDismiss)
 
                         SectionLabel(
@@ -554,6 +562,7 @@ fun SettingsScreen(
                         )
 
                         Spacer(Modifier.height(116.dp))
+                        }
                     }
                 }
             }
@@ -1212,12 +1221,12 @@ private fun DeleteOptionRadioRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(tileFill)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
             )
             .selectable(
                 selected = selected,
@@ -1229,13 +1238,13 @@ private fun DeleteOptionRadioRow(
                     onSelect()
                 },
             )
-            .padding(14.dp),
+            .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(22.dp)
+                .size(20.dp)
                 .clip(CircleShape)
                 .border(2.dp, ringColor, CircleShape),
             contentAlignment = Alignment.Center,
@@ -1243,7 +1252,7 @@ private fun DeleteOptionRadioRow(
             if (dotScale > 0.01f) {
                 Box(
                     modifier = Modifier
-                        .size(11.dp)
+                        .size(10.dp)
                         .graphicsLayer {
                             scaleX = dotScale
                             scaleY = dotScale
@@ -1259,15 +1268,15 @@ private fun DeleteOptionRadioRow(
         ) {
             Text(
                 text = title,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = inkColor,
             )
             Text(
                 text = subtitle,
                 fontSize = 11.5.sp,
-                lineHeight = 16.sp,
+                lineHeight = 15.sp,
                 color = subtitleColor,
             )
         }
@@ -1280,6 +1289,7 @@ private fun DeleteOptionCheckboxRow(
     title: String,
     subtitle: String,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1313,14 +1323,14 @@ private fun DeleteOptionCheckboxRow(
     val subtitleColor = if (checked) titleColor.copy(alpha = 0.82f) else TextSecondary
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(tileFill)
             .border(
                 width = 1.dp,
                 color = tileBorder,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(13.dp),
             )
             .toggleable(
                 value = checked,
@@ -1333,16 +1343,16 @@ private fun DeleteOptionCheckboxRow(
                     onCheckedChange(next)
                 },
             )
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(22.dp)
-                .clip(RoundedCornerShape(7.dp))
+                .size(20.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(boxFill)
-                .border(1.8.dp, boxBorder, RoundedCornerShape(7.dp)),
+                .border(1.8.dp, boxBorder, RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (checkScale > 0.01f) {
@@ -1350,7 +1360,7 @@ private fun DeleteOptionCheckboxRow(
                     name = "check",
                     contentDescription = null,
                     modifier = Modifier
-                        .size(14.dp)
+                        .size(13.dp)
                         .graphicsLayer {
                             scaleX = checkScale
                             scaleY = checkScale
@@ -1361,18 +1371,18 @@ private fun DeleteOptionCheckboxRow(
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Text(
                 text = title,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
+                fontSize = 12.sp,
+                lineHeight = 15.5.sp,
                 fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
                 color = titleColor,
             )
             Text(
                 text = subtitle,
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 lineHeight = 15.sp,
                 color = subtitleColor,
             )
@@ -1388,6 +1398,11 @@ private fun PreferenceDeleteDialog(
     onContinue: () -> Unit,
     onDelete: (deleteAllAppData: Boolean, deleteLocalBackups: Boolean, deleteCloudBackups: Boolean) -> Unit,
 ) {
+    val config = LocalConfiguration.current
+    val isLandscapeCompact = config.screenHeightDp < 500
+    val isCompact = config.screenWidthDp <= 380 || isLandscapeCompact
+    val primaryButtonHeight = if (isCompact) 44.dp else 48.dp
+    val secondaryButtonHeight = if (isCompact) 44.dp else 46.dp
     var deleteAllAppData by remember { mutableStateOf(false) }
     var deleteLocalBackups by remember { mutableStateOf(true) }
     var deleteCloudBackups by remember { mutableStateOf(false) }
@@ -1420,24 +1435,47 @@ private fun PreferenceDeleteDialog(
 
     TurniSafeBottomDialog(
         onClose = { if (!busy) onClose() },
-        scrollContent = true,
+        scrollContent = false,
     ) { finish ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isLandscapeCompact) 10.dp else 0.dp),
+        ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .size(if (isLandscapeCompact) 36.dp else if (isCompact) 40.dp else 44.dp)
+                    .clip(RoundedCornerShape(if (isLandscapeCompact) 11.dp else 14.dp))
                     .background(Color(palette.danger.fill)),
                 contentAlignment = Alignment.Center,
             ) {
-                SiteIconMotion("trash-2", null, Modifier.size(24.dp), tint = Color(palette.danger.ink)) {
+                SiteIconMotion(
+                    "trash-2",
+                    null,
+                    Modifier.size(if (isLandscapeCompact) 18.dp else if (isCompact) 21.dp else 22.dp),
+                    tint = Color(palette.danger.ink),
+                ) {
                     trashMotion.value
                 }
             }
-            Spacer(Modifier.weight(1f))
+            if (isLandscapeCompact) {
+                Text(
+                    text = if (step == 1) "Eliminare i dati?" else "Conferma eliminazione",
+                    fontSize = 17.sp,
+                    lineHeight = 20.sp,
+                    letterSpacing = (-0.4).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             Box(
                 modifier = Modifier
-                    .padding(end = 10.dp)
+                    .padding(end = if (isLandscapeCompact) 0.dp else 10.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(ObsidianSurfaceContainer)
                     .padding(horizontal = 9.dp, vertical = 4.dp),
@@ -1453,91 +1491,95 @@ private fun PreferenceDeleteDialog(
                 icon = "x",
                 contentDescription = "Chiudi",
                 onClick = { if (!busy) finish(onClose) },
-                size = 36.dp,
-                cornerRadius = 12.dp,
+                size = 34.dp,
+                cornerRadius = 11.dp,
                 fill = ObsidianSurfaceContainer,
                 tint = ColorNegative,
-                iconSize = 18.dp,
+                iconSize = 17.dp,
             )
         }
-        AnimatedContent(
-            targetState = step,
-            transitionSpec = {
-                fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-            },
-            label = "deleteDialogStep",
-        ) { currentStep ->
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = if (currentStep == 1) "Eliminare i dati?" else "Conferma eliminazione",
-                    fontSize = 22.sp,
-                    lineHeight = 26.sp,
-                    letterSpacing = (-0.5).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                )
-                Text(
-                    text = if (currentStep == 1) {
-                        "Nel passaggio successivo potrai scegliere se rimuovere solo i turni del calendario oppure tutti i dati locali e su Google Drive."
-                    } else {
-                        "Scegli quale operazione eseguire. Questa azione è irreversibile."
-                    },
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    color = TextPrimary,
-                )
-                if (currentStep == 1) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = ObsidianSurfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = {
+                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                },
+                label = "deleteDialogStep",
+            ) { currentStep ->
+                Column(verticalArrangement = Arrangement.spacedBy(if (isLandscapeCompact) 6.dp else if (isCompact) 8.dp else 10.dp)) {
+                    if (!isLandscapeCompact) {
                         Text(
-                            text = "Controllo locale e cloud\nNessun file verrà eliminato finché non confermi la scelta finale.",
-                            modifier = Modifier.padding(14.dp),
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            color = TextSecondary,
+                            text = if (currentStep == 1) "Eliminare i dati?" else "Conferma eliminazione",
+                            fontSize = if (isCompact) 19.sp else 21.sp,
+                            lineHeight = if (isCompact) 23.sp else 25.sp,
+                            letterSpacing = (-0.5).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
                         )
                     }
-                } else {
-                    Column(
-                        modifier = Modifier.selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DeleteOptionRadioRow(
-                            selected = !deleteAllAppData,
-                            title = "Elimina solo turni e dati del calendario",
-                            subtitle = "Cancella turni ed extra su tutti i profili, mantenendo modelli e impostazioni.",
-                            onSelect = { if (!busy) deleteAllAppData = false },
-                        )
-                        DeleteOptionRadioRow(
-                            selected = deleteAllAppData,
-                            title = "Elimina tutti i dati dell'app",
-                            subtitle = "Resetta l'app e riparte dalla configurazione iniziale.",
-                            onSelect = { if (!busy) deleteAllAppData = true },
-                        )
-                        AnimatedVisibility(
-                            visible = deleteAllAppData,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(140)),
+                    Text(
+                        text = if (currentStep == 1) {
+                            "Nel passaggio successivo potrai scegliere se rimuovere solo i turni del calendario oppure tutti i dati locali e su Google Drive."
+                        } else {
+                            "Scegli l'operazione da eseguire. Questa azione è irreversibile."
+                        },
+                        fontSize = if (isLandscapeCompact) 11.5.sp else 12.5.sp,
+                        lineHeight = if (isLandscapeCompact) 15.sp else 17.sp,
+                        color = if (isLandscapeCompact) TextSecondary else TextPrimary,
+                    )
+                    if (currentStep == 1) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ObsidianSurfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
+                            Text(
+                                text = "Controllo locale e cloud\nNessun file verrà eliminato finché non confermi la scelta finale.",
+                                modifier = Modifier.padding(11.dp),
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = TextSecondary,
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            DeleteOptionRadioRow(
+                                selected = !deleteAllAppData,
+                                title = "Elimina solo turni e dati del calendario",
+                                subtitle = "Rimuove turni ed extra, mantiene modelli e impostazioni.",
+                                onSelect = { if (!busy) deleteAllAppData = false },
+                            )
+                            DeleteOptionRadioRow(
+                                selected = deleteAllAppData,
+                                title = "Elimina tutti i dati dell'app",
+                                subtitle = "Resetta l'app e riparte dalla configurazione iniziale.",
+                                onSelect = { if (!busy) deleteAllAppData = true },
+                            )
                             Column(
-                                modifier = Modifier.padding(start = 12.dp, top = 2.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(start = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 DeleteOptionCheckboxRow(
                                     checked = deleteLocalBackups,
                                     title = "Elimina dati e backup locali sul dispositivo",
-                                    subtitle = "Rimuove database, preferenze e copie locali. Deseleziona per ripristinare l'ultimo backup al riavvio.",
-                                    enabled = !busy,
+                                    subtitle = "Rimuove database, preferenze e copie locali.",
+                                    enabled = deleteAllAppData && !busy,
+                                    modifier = Modifier.alpha(if (deleteAllAppData) 1f else 0.42f),
                                     onCheckedChange = { deleteLocalBackups = it },
                                 )
                                 DeleteOptionCheckboxRow(
                                     checked = deleteCloudBackups,
                                     title = "Elimina anche i backup su Google Drive",
-                                    subtitle = "Cancella definitivamente le copie salvate nel cloud.",
-                                    enabled = !busy,
+                                    subtitle = "Cancella definitivamente le copie nel cloud.",
+                                    enabled = deleteAllAppData && !busy,
+                                    modifier = Modifier.alpha(if (deleteAllAppData) 1f else 0.42f),
                                     onCheckedChange = { deleteCloudBackups = it },
                                 )
                             }
@@ -1546,17 +1588,11 @@ private fun PreferenceDeleteDialog(
                 }
             }
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        val primaryActionButton: @Composable (Modifier) -> Unit = { btnModifier ->
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                modifier = btnModifier
+                    .height(primaryButtonHeight)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(actionFill)
                     .bouncyClickable(enabled = canContinue) {
                         if (step == 1) onContinue()
@@ -1571,18 +1607,20 @@ private fun PreferenceDeleteDialog(
                 if (busy) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.2.dp,
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
                             color = actionInk,
                         )
                         Text(
-                            text = "Eliminazione in corso…",
+                            text = if (isLandscapeCompact) "Eliminazione…" else "Eliminazione in corso…",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = actionInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 } else {
@@ -1595,14 +1633,17 @@ private fun PreferenceDeleteDialog(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = actionInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+        }
+        val cancelActionButton: @Composable (Modifier) -> Unit = { btnModifier ->
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                modifier = btnModifier
+                    .height(if (isLandscapeCompact) primaryButtonHeight else secondaryButtonHeight)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(ObsidianSurfaceContainer)
                     .bouncyClickable(enabled = !busy) { finish(onClose) },
                 contentAlignment = Alignment.Center,
@@ -1612,7 +1653,29 @@ private fun PreferenceDeleteDialog(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = if (busy) TextMuted else TextPrimary,
+                    maxLines = 1,
                 )
+            }
+        }
+        if (isLandscapeCompact) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                cancelActionButton(Modifier.weight(1f))
+                primaryActionButton(Modifier.weight(1.3f))
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                primaryActionButton(Modifier.fillMaxWidth())
+                cancelActionButton(Modifier.fillMaxWidth())
             }
         }
     }

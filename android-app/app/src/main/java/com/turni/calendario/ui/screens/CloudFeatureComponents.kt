@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -530,7 +531,13 @@ internal fun CloudFeatureScaffold(
             .statusBarsPadding()
             .let { if (bottomBar == null) it.navigationBarsPadding() else it },
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1557,11 +1564,14 @@ internal fun TurniSafeBottomDialog(
             onDispose { view.removeCallbacks(applyChrome) }
         }
 
+        val config = LocalConfiguration.current
+        val isCompact = config.screenWidthDp <= 380 || config.screenHeightDp < 500
+        val isLandscapeCompact = config.screenHeightDp < 500
         val navBottom = WindowInsets.navigationBars.asPaddingValues()
             .calculateBottomPadding()
-            .coerceAtLeast(24.dp)
-        val maxHeight = (LocalConfiguration.current.screenHeightDp * maxHeightFraction)
-            .coerceAtLeast(280f)
+            .coerceAtLeast(if (isLandscapeCompact) 10.dp else 24.dp)
+        val maxHeight = (config.screenHeightDp * maxHeightFraction)
+            .coerceAtLeast(240f)
             .dp
 
         Box(
@@ -1589,7 +1599,10 @@ internal fun TurniSafeBottomDialog(
                     animationSpec = tween(durationMillis = 200, easing = safeBottomDialogEasing),
                 ) { it / 3 } + fadeOut(tween(durationMillis = 160)),
                 modifier = Modifier
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .padding(
+                        horizontal = if (isCompact) 10.dp else 14.dp,
+                        vertical = if (isLandscapeCompact) 8.dp else 14.dp,
+                    )
                     .padding(bottom = navBottom),
             ) {
                 Surface(
@@ -1597,6 +1610,7 @@ internal fun TurniSafeBottomDialog(
                     color = ObsidianSurface,
                     shadowElevation = 16.dp,
                     modifier = Modifier
+                        .widthIn(max = 500.dp)
                         .fillMaxWidth()
                         .heightIn(max = maxHeight)
                         // Prevent uncaptured card taps from dismissing through the scrim sibling.
@@ -1612,8 +1626,8 @@ internal fun TurniSafeBottomDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(if (isCompact) 14.dp else 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp),
                     ) {
                         content(finish)
                     }

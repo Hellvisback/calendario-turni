@@ -642,12 +642,21 @@ internal fun NativeDayCard(
     val callouts = extraInfo.onCallCallouts
     val availabilityCallouts = extraInfo.availabilityCallouts
     val dayTags = ShiftRepository.dayTags.filter { it.id in extraInfo.tagIds }
-    val maxPanelHeight = (LocalConfiguration.current.screenHeightDp - 176).coerceAtLeast(220).dp
+    val configuration = LocalConfiguration.current
+    val isCompactWidth = configuration.screenWidthDp <= 380
+    val isLandscapeCompact = configuration.screenHeightDp < 500
+    val cardPadding = if (isCompactWidth) 8.dp else 10.dp
+    val maxPanelHeight = if (isLandscapeCompact) {
+        (configuration.screenHeightDp - 80).coerceAtLeast(220).dp
+    } else {
+        (configuration.screenHeightDp - 176).coerceAtLeast(220).dp
+    }
     val subPanel = page !is DayCardPage.Overview
     LaunchedEffect(subPanel) { onDetailsActive(subPanel) }
     DisposableEffect(Unit) { onDispose { onDetailsActive(false) } }
     // Single persistent card surface so page transitions never stack shadows or borders.
     Surface(
+        modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth(),
         shape = RoundedCornerShape(23.dp),
         color = ObsidianSurface,
         border = BorderStroke(1.dp, ObsidianBorder),
@@ -673,7 +682,7 @@ internal fun NativeDayCard(
             },
             label = "daySheetPage",
         ) { currentPage ->
-            Column(Modifier.fillMaxWidth().heightIn(max = maxPanelHeight).padding(10.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = maxPanelHeight).padding(cardPadding)) {
                 when (currentPage) {
                     is DayCardPage.SelectShift -> {
                         SelectShiftContent(
@@ -694,7 +703,7 @@ internal fun NativeDayCard(
                         )
                     }
                     is DayCardPage.Annotations -> {
-                        DayAnnotationsContent(date, maxPanelHeight - 20.dp, onBack = { page = DayCardPage.Overview }, onClose = onClose, onFeedback = onFeedback)
+                        DayAnnotationsContent(date, maxPanelHeight - cardPadding * 2, onBack = { page = DayCardPage.Overview }, onClose = onClose, onFeedback = onFeedback)
                     }
                     is DayCardPage.ShiftDetails -> {
                         val targetShift = shifts.firstOrNull { it.id == currentPage.shiftId }
@@ -704,7 +713,7 @@ internal fun NativeDayCard(
                             ShiftDetailsContent(
                                 date = date,
                                 shift = targetShift,
-                                maxHeight = maxPanelHeight - 20.dp,
+                                maxHeight = maxPanelHeight - cardPadding * 2,
                                 onBack = { page = DayCardPage.Overview },
                                 onClose = onClose,
                                 onFeedback = onFeedback,
@@ -719,7 +728,7 @@ internal fun NativeDayCard(
                             initialEditingCalloutId = currentPage.editingCalloutId,
                             initialStartInNewForm = currentPage.startInNewForm,
                             isAvailability = currentPage.isAvailability,
-                            maxHeight = maxPanelHeight - 20.dp,
+                            maxHeight = maxPanelHeight - cardPadding * 2,
                             onBack = { page = DayCardPage.Overview },
                             onClose = onClose,
                             onFeedback = onFeedback,
@@ -734,8 +743,12 @@ internal fun NativeDayCard(
                             PanelIcon("chevron-right", "Giorno successivo", { onDateChange(date.plusDays(1)) })
                             PanelIcon("x", "Chiudi dettaglio", onClose)
                         }
-                        Column(Modifier.fillMaxWidth().heightIn(max = (maxPanelHeight - 150.dp).coerceAtLeast(56.dp))
-                            .animateContentSize(tween(360, easing = panelEasing))) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
                             key(date) {
                                 Text("${shifts.size} ${if (shifts.size == 1) "turno" else "turni"}", color = TextSecondary,
                                     fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp))
@@ -755,7 +768,7 @@ internal fun NativeDayCard(
                                 val consecutiveAlert = ShiftRepository.consecutiveShiftAlerts.firstOrNull { alert -> alert.date == date && alert.workProfileId == ShiftRepository.activeWorkProfileId }
                                 var lastConsecutiveAlert by remember { mutableStateOf(consecutiveAlert) }
                                 if (consecutiveAlert != null) lastConsecutiveAlert = consecutiveAlert
-                                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                Column(Modifier.fillMaxWidth()) {
                                     if (restAlerts.isNotEmpty()) {
                                         val warning = currentTurniPalette.warning
                                         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp))
@@ -831,7 +844,7 @@ internal fun NativeDayCard(
                                                             maxLines = 1,
                                                         )
                                                         Text(
-                                                            "Nessuna chiamata",
+                                                            "Nessun intervento",
                                                             color = TextSecondary,
                                                             fontSize = 11.sp,
                                                             lineHeight = 14.sp,
@@ -848,7 +861,7 @@ internal fun NativeDayCard(
                                                             .padding(horizontal = 9.dp, vertical = 5.dp),
                                                     ) {
                                                         Text(
-                                                            "+ Chiamata",
+                                                            "+ Intervento",
                                                             color = panelOncallInk,
                                                             fontSize = 11.sp,
                                                             fontWeight = FontWeight.SemiBold,
@@ -864,7 +877,7 @@ internal fun NativeDayCard(
                                                 ) {
                                                     SiteIcon("phone-call", null, Modifier.size(15.dp), tint = panelOncallInk)
                                                     Text(
-                                                        "Reperibilità · ${callouts.size} ${if (callouts.size == 1) "chiamata" else "chiamate"}",
+                                                        "Reperibilità · ${callouts.size} ${if (callouts.size == 1) "intervento" else "interventi"}",
                                                         color = TextPrimary,
                                                         fontSize = 12.sp,
                                                         lineHeight = 16.sp,
@@ -883,7 +896,7 @@ internal fun NativeDayCard(
                                                             .padding(horizontal = 9.dp, vertical = 5.dp),
                                                     ) {
                                                         Text(
-                                                            "+ Aggiungi",
+                                                            "+ Intervento",
                                                             color = panelOncallInk,
                                                             fontSize = 11.sp,
                                                             fontWeight = FontWeight.SemiBold,
@@ -913,8 +926,8 @@ internal fun NativeDayCard(
                                                                     callout.startTime != null && callout.endTime != null ->
                                                                         "Intervento ${callout.startTime} – ${callout.endTime}"
                                                                     callout.callTime != null ->
-                                                                        "Chiamata ${callout.callTime}"
-                                                                    else -> "Chiamata #${idx + 1}"
+                                                                        "Intervento ${callout.callTime}"
+                                                                    else -> "Intervento #${idx + 1}"
                                                                 }
                                                                 Text(
                                                                     calloutTitle,
@@ -942,10 +955,10 @@ internal fun NativeDayCard(
                                                                 }
                                                                 PanelIcon(
                                                                     name = "trash",
-                                                                    label = "Elimina chiamata",
+                                                                    label = "Elimina intervento",
                                                                     onClick = {
                                                                         ShiftRepository.removeOnCallCallout(date, callout.id)
-                                                                        onFeedback(ActionFeedback("Chiamata eliminata", true))
+                                                                        onFeedback(ActionFeedback("Intervento eliminato", true))
                                                                     },
                                                                     width = 32.dp,
                                                                     height = 32.dp,
@@ -1016,7 +1029,7 @@ internal fun NativeDayCard(
                                                         .padding(horizontal = 9.dp, vertical = 5.dp),
                                                 ) {
                                                     Text(
-                                                        "+ Aggiungi",
+                                                        "+ Chiamata",
                                                         color = availInk,
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.SemiBold,
@@ -1075,10 +1088,10 @@ internal fun NativeDayCard(
                                                             }
                                                             PanelIcon(
                                                                 name = "trash",
-                                                                label = "Elimina chiamata disponibilità",
+                                                                label = "Elimina chiamata in disponibilità",
                                                                 onClick = {
                                                                     ShiftRepository.removeAvailabilityCallout(date, callout.id)
-                                                                    onFeedback(ActionFeedback("Chiamata disponibilità eliminata", true))
+                                                                    onFeedback(ActionFeedback("Chiamata in disponibilità eliminata", true))
                                                                 },
                                                                 width = 32.dp,
                                                                 height = 32.dp,
@@ -1106,32 +1119,64 @@ internal fun NativeDayCard(
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            if (dayTags.isEmpty()) Text("Giornata", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f).padding(start = 3.dp))
-                            else FlowRow(Modifier.weight(1f).heightIn(max = 72.dp).verticalScroll(rememberScrollState()).bouncyClickable { page = DayCardPage.Annotations }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (dayTags.isNotEmpty()) {
+                            FlowRow(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .heightIn(max = 56.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .bouncyClickable { page = DayCardPage.Annotations },
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 dayTags.forEach { DayTagChip(it, selected = true, compact = true) }
                             }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 36.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            val hasAvailability = availabilityCallouts.isNotEmpty()
+                            val availTone = currentTurniPalette.success
+                            val availInk = if (hasAvailability) Color(availTone.ink) else TextPrimary
+                            val availBg = if (hasAvailability) Color(availTone.fill) else ObsidianSurfaceContainer
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(availBg)
+                                    .bouncyClickable {
+                                        page = DayCardPage.OnCallCallouts(startInNewForm = true, isAvailability = true)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                SiteIcon("phone-call", "Chiamata in disponibilità", Modifier.size(16.dp), tint = availInk)
+                                Text(
+                                    text = "Disponibilità",
+                                    color = availInk,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            PanelIcon("notebook", "Note ed etichette della giornata", { page = DayCardPage.Annotations }, width = 44.dp, height = 36.dp,
+                                glyphSize = 18.dp, tint = if (note.isNotBlank() || dayTags.isNotEmpty()) BrandInk else TextPrimary,
+                                background = ObsidianSurfaceContainer, activeDot = note.isNotBlank() || dayTags.isNotEmpty())
                             PanelIcon("bell", "Reperibilità della giornata", {
                                 ShiftRepository.setDayOnCallManual(date, !oncall)
                                 onFeedback(ActionFeedback(if (oncall) "Reperibilità rimossa" else "Reperibilità attivata", oncall))
                             }, width = 44.dp, height = 36.dp, glyphSize = 18.dp,
                                 tint = if (oncall) panelOncallInk else TextPrimary,
                                 background = if (oncall) panelOncallSurface else ObsidianSurfaceContainer)
-                            val hasAvailability = availabilityCallouts.isNotEmpty()
-                            val availTone = currentTurniPalette.success
-                            PanelIcon("phone-call", "Chiamata in disponibilità", {
-                                page = DayCardPage.OnCallCallouts(startInNewForm = true, isAvailability = true)
-                            }, width = 44.dp, height = 36.dp, glyphSize = 18.dp,
-                                tint = if (hasAvailability) Color(availTone.ink) else TextPrimary,
-                                background = if (hasAvailability) Color(availTone.fill) else ObsidianSurfaceContainer,
-                                activeDot = hasAvailability,
-                                dotTint = Color(availTone.ink))
-                            PanelIcon("notebook", "Note ed etichette della giornata", { page = DayCardPage.Annotations }, width = 44.dp, height = 36.dp,
-                                glyphSize = 18.dp, tint = if (note.isNotBlank() || dayTags.isNotEmpty()) BrandInk else TextPrimary,
-                                background = ObsidianSurfaceContainer, activeDot = note.isNotBlank() || dayTags.isNotEmpty())
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = if (isLandscapeCompact) 8.dp else 13.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (shifts.isNotEmpty()) PanelButton(if (shifts.size > 1) "Cambia turni" else "Cambia turno", "swap",
                                 modifier = Modifier.weight(1f), onClick = { page = DayCardPage.SelectShift(false) })
                             PanelButton("Aggiungi turno", "circle-plus", true, Modifier.weight(1f)) { page = DayCardPage.SelectShift(true) }
@@ -1286,20 +1331,25 @@ internal fun NativeBottomDialog(onClose: () -> Unit, bottomInset: Dp = 96.dp, di
             onDispose { view.removeCallbacks(applyChrome) }
         }
 
+        val configuration = LocalConfiguration.current
+        val isCompactWidth = configuration.screenWidthDp <= 380
+        val isLandscapeCompact = configuration.screenHeightDp < 500
+        val dialogHorizontalPadding = if (isCompactWidth) 8.dp else 17.dp
+        val dialogContentPadding = if (isCompactWidth) 10.dp else 14.dp
         Box(Modifier.fillMaxSize().then(if (bottomInset > 0.dp) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close))
             AnimatedVisibility(visible,
                 enter = slideInVertically(tween(520, easing = CubicBezierEasing(.2f, .85f, .2f, 1f))) { it / 3 } + fadeIn(tween(380)),
                 exit = slideOutVertically(tween(240, easing = panelEasing)) { it / 3 } + fadeOut(tween(220)),
-                modifier = Modifier.padding(horizontal = 17.dp).keyboardAwarePanelClearance(bottomInset)) {
-                val maxDialogHeight = if (bottomInset > 0.dp) {
-                    minOf(560, (LocalConfiguration.current.screenHeightDp - 176).coerceAtLeast(220)).dp
-                } else {
-                    minOf(620, (LocalConfiguration.current.screenHeightDp - 100).coerceAtLeast(240)).dp
+                modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth().padding(horizontal = dialogHorizontalPadding).keyboardAwarePanelClearance(bottomInset)) {
+                val maxDialogHeight = when {
+                    isLandscapeCompact -> (configuration.screenHeightDp - 110).coerceAtLeast(180).dp
+                    bottomInset > 0.dp -> minOf(560, (configuration.screenHeightDp - 176).coerceAtLeast(220)).dp
+                    else -> minOf(620, (configuration.screenHeightDp - 100).coerceAtLeast(240)).dp
                 }
                 Surface(Modifier.fillMaxWidth().heightIn(max = maxDialogHeight),
                     shape = RoundedCornerShape(23.dp), color = ObsidianSurface, border = BorderStroke(1.dp, ObsidianBorder), shadowElevation = 12.dp) {
-                    Column(Modifier.padding(14.dp).then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)) { content(close) }
+                    Column(Modifier.padding(dialogContentPadding).then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)) { content(close) }
                 }
             }
         }
@@ -2260,9 +2310,9 @@ private fun ColumnScope.OnCallCalloutsContent(
     val accentTone = if (isAvailability) currentTurniPalette.success else currentTurniPalette.onCall
     val accentInk = if (isAvailability) Color(accentTone.ink) else panelOncallInk
     val accentSurface = if (isAvailability) Color(accentTone.fill) else panelOncallSurface
-    val screenTitle = if (isAvailability) "Chiamate disponibilità" else "Chiamate reperibilità"
-    val saveFeedbackText = if (isAvailability) "Chiamata disponibilità salvata" else "Chiamata salvata"
-    val deleteFeedbackText = if (isAvailability) "Chiamata disponibilità eliminata" else "Chiamata eliminata"
+    val screenTitle = if (isAvailability) "Chiamata in disponibilità" else "Intervento reperibilità"
+    val saveFeedbackText = if (isAvailability) "Chiamata in disponibilità salvata" else "Intervento salvato"
+    val deleteFeedbackText = if (isAvailability) "Chiamata in disponibilità eliminata" else "Intervento eliminato"
     val saveCallout: (OnCallCallout) -> Unit = { saved ->
         if (isAvailability) ShiftRepository.saveAvailabilityCallout(date, saved)
         else ShiftRepository.saveOnCallCallout(date, saved)
@@ -2365,8 +2415,8 @@ private fun ColumnScope.OnCallCalloutsContent(
 
     val editorSubtitle = when {
         !isEditor -> null
-        existingCallout != null -> "Modifica chiamata"
-        callouts.isNotEmpty() -> "Chiamata #${callouts.size + 1}"
+        existingCallout != null -> if (isAvailability) "Modifica chiamata" else "Modifica intervento"
+        callouts.isNotEmpty() -> if (isAvailability) "Chiamata #${callouts.size + 1}" else "Intervento #${callouts.size + 1}"
         else -> null
     }
 
@@ -2710,7 +2760,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                         lineHeight = 17.sp,
                     )
                     Text(
-                        "Registra solo la chiamata, senza ore extra",
+                        if (isAvailability) "Registra solo la chiamata, senza ore extra" else "Registra solo l'intervento, senza ore extra",
                         color = TextSecondary,
                         fontSize = 11.5.sp,
                         lineHeight = 15.sp,
@@ -2764,7 +2814,7 @@ private fun ColumnScope.OnCallCalloutsContent(
             if (existingCallout != null) {
                 PanelIcon(
                     name = "trash",
-                    label = if (isAvailability) "Elimina chiamata disponibilità" else "Elimina chiamata",
+                    label = if (isAvailability) "Elimina chiamata in disponibilità" else "Elimina intervento",
                     onClick = {
                         focus.clearFocus(); keyboard?.hide()
                         removeCallout(existingCallout.id)
@@ -2779,7 +2829,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                 )
             }
             PanelButton(
-                label = "Salva chiamata",
+                label = if (isAvailability) "Salva chiamata" else "Salva intervento",
                 glyph = "check",
                 primary = true,
                 modifier = Modifier.weight(1f),
@@ -2887,7 +2937,7 @@ private fun ColumnScope.OnCallCalloutsContent(
         ) {
             if (callouts.isEmpty()) {
                 Text(
-                    "Nessuna chiamata registrata in questa giornata.",
+                    if (isAvailability) "Nessuna chiamata registrata in questa giornata." else "Nessun intervento registrato in questa giornata.",
                     color = TextSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp),
@@ -2898,8 +2948,8 @@ private fun ColumnScope.OnCallCalloutsContent(
                         callout.startTime != null && callout.endTime != null ->
                             "Intervento ${callout.startTime} – ${callout.endTime}"
                         callout.callTime != null ->
-                            "Chiamata ${callout.callTime}"
-                        else -> "Chiamata #${idx + 1}"
+                            if (isAvailability) "Chiamata ${callout.callTime}" else "Intervento ${callout.callTime}"
+                        else -> if (isAvailability) "Chiamata #${idx + 1}" else "Intervento #${idx + 1}"
                     }
                     Row(
                         Modifier
@@ -2945,7 +2995,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                         }
                         PanelIcon(
                             name = "trash",
-                            label = if (isAvailability) "Elimina chiamata disponibilità" else "Elimina chiamata",
+                            label = if (isAvailability) "Elimina chiamata in disponibilità" else "Elimina intervento",
                             onClick = {
                                 removeCallout(callout.id)
                                 onFeedback(ActionFeedback(deleteFeedbackText, true))
@@ -2962,7 +3012,7 @@ private fun ColumnScope.OnCallCalloutsContent(
         }
         Spacer(Modifier.height(10.dp))
         PanelButton(
-            label = "Nuova chiamata",
+            label = if (isAvailability) "Nuova chiamata" else "Nuovo intervento",
             glyph = "circle-plus",
             primary = true,
             modifier = Modifier.fillMaxWidth(),
