@@ -7,6 +7,66 @@ import com.turni.calendario.model.sortedChronologically
 
 internal data class ShiftMetric(val definition:ShiftDefinition,val count:Int,val hours:Float)
 
+internal data class ReportDistributionSlice(
+    val id: String,
+    val label: String,
+    val count: Int,
+    val hours: Float,
+    val isOther: Boolean = false,
+    val definition: ShiftDefinition? = null,
+    val members: List<ShiftMetric> = emptyList(),
+)
+
+internal fun reportGroupedDistribution(
+    metrics: List<ShiftMetric>,
+    periodDays: Int,
+): List<ReportDistributionSlice> {
+    if (metrics.isEmpty()) return emptyList()
+    val sorted = metrics
+        .withIndex()
+        .sortedWith(
+            compareByDescending<IndexedValue<ShiftMetric>> { it.value.count }
+                .thenByDescending { it.value.hours }
+                .thenBy { it.index }
+        )
+        .map { it.value }
+    val total = sorted.sumOf { it.count }
+    val isMajor: (ShiftMetric) -> Boolean = if (periodDays <= 35) {
+        { m -> m.count >= 4 || (total < 12 && m.count >= 2 && m.count.toFloat() / total >= 0.15f) }
+    } else {
+        { m -> m.count >= 2 && (m.count.toFloat() / total) >= 0.08f }
+    }
+    var (major, minor) = sorted.partition(isMajor)
+    if (major.isEmpty()) {
+        val keepCount = minOf(4, sorted.size)
+        major = sorted.take(keepCount)
+        minor = sorted.drop(keepCount)
+    }
+    val slices = major.map { m ->
+        ReportDistributionSlice(
+            id = m.definition.id,
+            label = m.definition.name,
+            count = m.count,
+            hours = m.hours,
+            isOther = false,
+            definition = m.definition,
+            members = listOf(m),
+        )
+    }.toMutableList()
+    if (minor.isNotEmpty()) {
+        slices += ReportDistributionSlice(
+            id = "__other__",
+            label = "Altro",
+            count = minor.sumOf { it.count },
+            hours = minor.sumOf { it.hours.toDouble() }.toFloat(),
+            isOther = true,
+            definition = null,
+            members = minor,
+        )
+    }
+    return slices
+}
+
 internal fun AssignedShift.effectiveOvertimeHours(): Float {
     val legacy = if (overtimeHours.isFinite()) overtimeHours.coerceAtLeast(0f) else 0f
     val start = if (startOvertimeHours.isFinite()) startOvertimeHours.coerceAtLeast(0f) else 0f

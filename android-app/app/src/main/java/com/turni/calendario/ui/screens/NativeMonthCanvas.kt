@@ -473,6 +473,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
     val todayDate=LocalDate.now()
     val mediumTypeface=remember{Typeface.create("sans-serif-medium",Typeface.NORMAL)}
     val bellOutline=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33").toPath()}
+    val bellFill=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33Z").toPath()}
     val messageOutline=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M4 4h16v16l-5-4H4V4ZM8 8h8M8 12h5").toPath()}
     val tagOutline=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M20.59 13.41 13.42 20.59a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.58a2 2 0 0 1 0 2.83ZM7 7h.01").toPath()}
     val paint=remember{Paint(Paint.ANTI_ALIAS_FLAG).apply{textAlign=Paint.Align.CENTER}}
@@ -802,13 +803,9 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     val bellOffsetX=dp(calendarDateRowSideIconOffsetDp(cellWidth/px,bellLayout.sizeDp,bellLayout.offsetFromCenterXDp))
                     val bx=center+bellOffsetX
                     val by=y+dp(bellLayout.centerYDp)
-                    val needsBellBacking=hasCallouts||contrastRatio(annotationBackdrop,amber)<3.0f
+                    val needsBellBacking=contrastRatio(annotationBackdrop,amber)<3.0f
                     if(needsBellBacking){
-                        val backingRadius=if(hasCallouts)bellSize*0.78f else bellSize*0.72f
-                        drawCircle(Color(palette.onCall.fill).copy(alpha=(if(hasCallouts)0.96f else 0.90f)*bellAlpha),backingRadius,Offset(bx,by))
-                        if(hasCallouts){
-                            drawCircle(Color(palette.onCall.ink).copy(alpha=0.7f*bellAlpha),backingRadius,Offset(bx,by),style=Stroke(dp(0.85f)))
-                        }
+                        drawCircle(Color(palette.onCall.fill).copy(alpha=0.90f*bellAlpha),bellSize*0.72f,Offset(bx,by))
                     }
                     val color=if(needsBellBacking){
                         Color(palette.onCall.ink).copy(alpha=bellAlpha)
@@ -817,11 +814,11 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     }
                     val scale=bellSize/24f
                     drawContext.canvas.save();drawContext.canvas.translate(bx-bellSize/2,by-bellSize/2);drawContext.canvas.scale(scale,scale)
-                    drawPath(bellOutline,color,style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round));drawContext.canvas.restore()
                     if(hasCallouts){
-                        val dotColor=if(item.onCallOvertimeHours>0f)Color(palette.overtime.ink) else Color(palette.onCall.ink)
-                        drawCircle(dotColor.copy(alpha=bellAlpha),dp(2.0f),Offset(bx+bellSize*0.46f,by-bellSize*0.46f))
+                        val calloutBellFill=if(today&&dark)brandInk else brand
+                        drawPath(bellFill,calloutBellFill.copy(alpha=bellAlpha))
                     }
+                    drawPath(bellOutline,color,style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round));drawContext.canvas.restore()
                 }
                 val noteChanged=previousNotes.contains(date)!=hasAnnotation
                 val noteAlpha=if(noteChanged){if(hasAnnotation)noteProgress.value else 1f-noteProgress.value}else if(hasAnnotation)1f else 0f
@@ -988,19 +985,6 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                             }
                         }
                         cursor+=chipHeight+dp(layout.gap)+footerSpace;shown++
-                    }
-                }
-                if(item.shifts.isEmpty()&&item.onCallCalloutCount>0&&!item.preview){
-                    val chipH=dp(18f)
-                    if(cursor+chipH<=assignmentBottom){
-                        val left=x+dp(4f)
-                        val width=cellWidth-dp(8f)
-                        val chipFill=Color(palette.onCall.fill)
-                        val chipInk=readableInk(chipFill,Color(palette.onCall.ink))
-                        val chipLabel=if(item.onCallOvertimeHours>0f)"REP ${calendarOvertimeLabel(item.onCallOvertimeHours)}" else "CHIAM."
-                        drawRoundRect(chipFill,Offset(left,cursor),Size(width,chipH),CornerRadius(dp(5f)))
-                        label(chipLabel,center,cursor+chipH/2f,8.5f,chipInk,true,maxWidth=width/px-6f,maxHeight=14f)
-                        cursor+=chipH+dp(layout.gap)
                     }
                 }
                 if(item.original!=null&&cursor+dp(12f)<assignmentBottom-dp(7f)){label("ex ${item.original}",center,cursor+dp(6f),9f,readableInk(cellFill,muted));cursor+=dp(13f)}

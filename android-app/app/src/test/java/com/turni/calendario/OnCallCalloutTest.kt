@@ -283,4 +283,50 @@ class OnCallCalloutTest {
             DatabaseRestore.apply(before)
         }
     }
+
+    @Test
+    fun threeCalloutsOnSameDayAggregateCountAndOvertimeExactly() {
+        val before = DatabaseSnapshot.capture()
+        try {
+            val day = LocalDate.of(2026, 12, 20)
+            val base = DatabaseSnapshot(
+                definitions = listOf(ShiftDefinition("m1", "Mattina", "MAT", "06:00", "14:00", workProfileId = "principale")),
+                rotations = emptyList(),
+                shifts = emptyMap(),
+                extras = emptyMap(),
+                profiles = listOf(WorkProfile("principale", "Lavoro 1")),
+                activeWorkProfileId = "principale",
+                activeRotationId = "",
+                defaultRotationId = "",
+                preferences = AppPreferences(autoBackupDaily = false),
+                onCall = ReperibilitaConfig(),
+                alarms = SmartAlarmsConfig(),
+                holidayIds = emptySet()
+            )
+            DatabaseRestore.apply(base)
+
+            ShiftRepository.saveOnCallCallout(
+                day,
+                OnCallCallout(id = "c1", callTime = "06:00", startTime = "06:00", endTime = "07:30", overtimeHours = 1.5f)
+            )
+            ShiftRepository.saveOnCallCallout(
+                day,
+                OnCallCallout(id = "c2", callTime = "14:00", startTime = null, endTime = null, overtimeHours = 0f, notes = "Solo telefonata")
+            )
+            ShiftRepository.saveOnCallCallout(
+                day,
+                OnCallCallout(id = "c3", callTime = "23:15", startTime = "23:15", endTime = "01:45", overtimeHours = 2.5f)
+            )
+
+            val stats = ShiftRepository.getComprehensiveReportStats(day, day)
+            assertEquals(3, stats.countOnCallCallouts)
+            assertEquals(4.0f, stats.onCallOvertimeHours, 0.0001f)
+            assertEquals(4.0f, stats.totalOvertimeHours, 0.0001f)
+            assertEquals(1, stats.workedDays)
+            assertEquals(4.0f, stats.totalHours, 0.0001f)
+            assertTrue(ShiftRepository.isOnCall(day))
+        } finally {
+            DatabaseRestore.apply(before)
+        }
+    }
 }

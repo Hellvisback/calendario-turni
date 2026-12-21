@@ -6,6 +6,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -15,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,9 +34,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1969,6 +1973,67 @@ private fun ColumnScope.ShiftDetailsContent(
     }
 }
 
+internal fun formatSmartTimeTyping(previous: String, incoming: String): String {
+    if (incoming.length < previous.length) {
+        return incoming.filter { it.isDigit() || it == ':' }.take(5)
+    }
+    if (incoming.length == 1 && incoming[0] in '3'..'9') {
+        return "0$incoming:"
+    }
+    if (incoming.length == 2 && incoming[0] in '0'..'2' && incoming[1] == ':') {
+        return "0${incoming[0]}:"
+    }
+    val digits = incoming.filter { it.isDigit() }.take(4)
+    return when (digits.length) {
+        0 -> ""
+        1 -> if (digits[0] in '3'..'9') "0$digits:" else digits
+        2 -> {
+            val hh = digits.toInt()
+            when {
+                hh <= 23 -> "$digits:"
+                else -> "0${digits[0]}:${digits[1]}"
+            }
+        }
+        3 -> {
+            val hh = digits.substring(0, 2).toInt()
+            if (hh <= 23) "${digits.substring(0, 2)}:${digits[2]}"
+            else "0${digits[0]}:${digits.substring(1, 3)}"
+        }
+        else -> "${digits.substring(0, 2)}:${digits.substring(2, 4)}"
+    }
+}
+
+internal fun normalizeSmartTime(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val (h, m) = if (trimmed.contains(':')) {
+        val parts = trimmed.split(':')
+        if (parts.size != 2) return null
+        val hPart = parts[0]
+        val mPart = parts[1]
+        if (hPart.isEmpty() || hPart.length > 2 || !hPart.all { it.isDigit() }) return null
+        if (mPart.length > 2 || !mPart.all { it.isDigit() }) return null
+        val hour = hPart.toIntOrNull() ?: return null
+        val minute = when (mPart.length) {
+            0 -> 0
+            1 -> (mPart + "0").toIntOrNull() ?: return null
+            else -> mPart.toIntOrNull() ?: return null
+        }
+        hour to minute
+    } else {
+        if (!trimmed.all { it.isDigit() }) return null
+        when (trimmed.length) {
+            1, 2 -> (trimmed.toIntOrNull() ?: return null) to 0
+            3 -> (trimmed.substring(0, 1).toIntOrNull() ?: return null) to (trimmed.substring(1, 3).toIntOrNull() ?: return null)
+            4 -> (trimmed.substring(0, 2).toIntOrNull() ?: return null) to (trimmed.substring(2, 4).toIntOrNull() ?: return null)
+            else -> return null
+        }
+    }
+    if (h !in 0..23 || m !in 0..59) return null
+    val candidate = "%02d:%02d".format(Locale.ROOT, h, m)
+    return runCatching { LocalTime.parse(candidate); candidate }.getOrNull()
+}
+
 @Composable
 private fun ColumnScope.OnCallCalloutsContent(
     date: LocalDate,
@@ -1989,50 +2054,69 @@ private fun ColumnScope.OnCallCalloutsContent(
     var inNewForm by remember(date, initialEditingCalloutId, initialStartInNewForm) {
         mutableStateOf(initialStartInNewForm)
     }
+    var formSessionKey by remember { mutableStateOf(0) }
     val isEditor = editingId != null || inNewForm
     val existingCallout = remember(callouts, editingId) {
         editingId?.let { id -> callouts.firstOrNull { it.id == id } }
     }
 
-    // Form state synced whenever we switch between callouts or enter new form
-    var callTime by remember(editingId, inNewForm) {
-        mutableStateOf(existingCallout?.callTime.orEmpty())
+    // Form state synced whenever we switch between callouts or enter a new form session
+    var callTime by remember(editingId, inNewForm, formSessionKey) {
+        val initial = existingCallout?.callTime.orEmpty()
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
-    var hasOvertime by remember(editingId, inNewForm) {
-        mutableStateOf((existingCallout?.overtimeHours ?: 0f) > 0f)
+    var noOvertime by remember(editingId, inNewForm, formSessionKey) {
+        mutableStateOf(existingCallout != null && existingCallout.overtimeHours <= 0f)
     }
-    var startTime by remember(editingId, inNewForm) {
-        mutableStateOf(existingCallout?.startTime.orEmpty())
+    val hasOvertime = !noOvertime
+    var startTime by remember(editingId, inNewForm, formSessionKey) {
+        val initial = existingCallout?.startTime.orEmpty()
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
-    var endTime by remember(editingId, inNewForm) {
-        mutableStateOf(existingCallout?.endTime.orEmpty())
+    var endTime by remember(editingId, inNewForm, formSessionKey) {
+        val initial = existingCallout?.endTime.orEmpty()
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
-    var overtimeHours by remember(editingId, inNewForm) {
+    var overtimeHours by remember(editingId, inNewForm, formSessionKey) {
         mutableStateOf(existingCallout?.overtimeHours ?: 0f)
     }
-    var notes by remember(editingId, inNewForm) {
+    var notes by remember(editingId, inNewForm, formSessionKey) {
         mutableStateOf(existingCallout?.notes.orEmpty())
     }
     var timePickerTarget by remember { mutableStateOf<String?>(null) }
 
     val parseTime: (String) -> LocalTime? = { raw ->
-        raw.trim().takeIf { it.isNotEmpty() }?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        normalizeSmartTime(raw)?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
     }
-    val filterTimeInput: (String) -> String = { raw ->
-        raw.filter { it.isDigit() || it == ':' }.take(5)
+    val applySmartInput: (TextFieldValue, TextFieldValue) -> TextFieldValue = { current, next ->
+        val formatted = formatSmartTimeTyping(current.text, next.text)
+        val selection = if (formatted != next.text) {
+            TextRange(formatted.length)
+        } else {
+            TextRange(
+                next.selection.start.coerceIn(0, formatted.length),
+                next.selection.end.coerceIn(0, formatted.length),
+            )
+        }
+        TextFieldValue(formatted, selection)
     }
     val recalcFromRange: (String, String) -> Unit = { s, e ->
-        calculateCalloutDurationHours(s, e)?.let { duration ->
-            overtimeHours = duration
+        val normStart = normalizeSmartTime(s)
+        val normEnd = normalizeSmartTime(e)
+        if (normStart != null && normEnd != null) {
+            calculateCalloutDurationHours(normStart, normEnd)?.let { duration ->
+                overtimeHours = duration
+            }
         }
     }
     val applyQuickStep: (Int) -> Unit = { stepMinutes ->
         val nextHours = (overtimeHours + stepMinutes / 60f).coerceIn(0f, 16f)
         overtimeHours = nextHours
-        val parsedStart = parseTime(startTime)
+        val parsedStart = parseTime(startTime.text)
         if (parsedStart != null) {
             val mins = (nextHours * 60f).roundToInt().toLong()
-            endTime = parsedStart.plusMinutes(mins).format(timeFormatter)
+            val formattedEnd = parsedStart.plusMinutes(mins).format(timeFormatter)
+            endTime = TextFieldValue(formattedEnd, TextRange(formattedEnd.length))
         }
     }
 
@@ -2047,6 +2131,13 @@ private fun ColumnScope.OnCallCalloutsContent(
     }
     BackHandler(enabled = isEditor && callouts.isNotEmpty(), onBack = handleHeaderBack)
 
+    val editorSubtitle = when {
+        !isEditor -> null
+        existingCallout != null -> "Modifica chiamata"
+        callouts.isNotEmpty() -> "Chiamata #${callouts.size + 1}"
+        else -> null
+    }
+
     // Fixed Header
     Row(
         Modifier.fillMaxWidth(),
@@ -2057,7 +2148,14 @@ private fun ColumnScope.OnCallCalloutsContent(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 SiteIcon("phone-call", null, Modifier.size(12.dp), panelOncallInk)
-                Text(panelDate(date), color = TextSecondary, fontSize = 11.sp, lineHeight = 14.sp)
+                Text(
+                    text = if (editorSubtitle != null) "${panelDate(date)} · $editorSubtitle" else panelDate(date),
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Text(
                 "Chiamate reperibilità",
@@ -2098,7 +2196,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                         fontSize = 11.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    if (callTime.isNotBlank()) {
+                    if (callTime.text.isNotBlank()) {
                         Text(
                             "Pulisci",
                             color = panelOncallInk,
@@ -2106,7 +2204,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
-                                .clickable { callTime = "" }
+                                .clickable { callTime = TextFieldValue("") }
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
@@ -2114,7 +2212,9 @@ private fun ColumnScope.OnCallCalloutsContent(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicTextField(
                         value = callTime,
-                        onValueChange = { callTime = filterTimeInput(it) },
+                        onValueChange = { next ->
+                            callTime = applySmartInput(callTime, next)
+                        },
                         singleLine = true,
                         textStyle = TextStyle(
                             color = TextPrimary,
@@ -2122,17 +2222,24 @@ private fun ColumnScope.OnCallCalloutsContent(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                         ),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         cursorBrush = SolidColor(panelOncallInk),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 42.dp)
+                            .onFocusChanged { state ->
+                                if (!state.isFocused) {
+                                    normalizeSmartTime(callTime.text)?.let { normalized ->
+                                        callTime = TextFieldValue(normalized, TextRange(normalized.length))
+                                    }
+                                }
+                            }
                             .clip(RoundedCornerShape(10.dp))
                             .background(ObsidianSurface)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         decorationBox = { field ->
                             Box(contentAlignment = Alignment.CenterStart) {
-                                if (callTime.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 15.sp)
+                                if (callTime.text.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 15.sp)
                                 field()
                             }
                         },
@@ -2150,7 +2257,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                 }
             }
 
-            // 2. Overtime (decoupled from callout)
+            // 2. Overtime (open by default on new callouts)
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -2161,30 +2268,60 @@ private fun ColumnScope.OnCallCalloutsContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Straordinario della chiamata", color = TextSecondary, fontSize = 11.sp)
-                SlidingSegmentBar(
-                    items = listOf("Nessuno (0 h)" to "check", "Con straordinario" to "timer"),
-                    selectedIndex = if (hasOvertime) 1 else 0,
-                    onSelect = { idx ->
-                        val enableOt = idx == 1
-                        hasOvertime = enableOt
-                        if (!enableOt) {
-                            overtimeHours = 0f
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(ObsidianSurface)
+                        .toggleable(
+                            value = noOvertime,
+                            role = Role.Checkbox,
+                        ) { nextNoOvertime ->
+                            noOvertime = nextNoOvertime
+                            if (nextNoOvertime) {
+                                overtimeHours = 0f
+                            } else {
+                                recalcFromRange(startTime.text, endTime.text)
+                            }
                         }
-                    },
-                    height = 40.dp,
-                    pillColor = if (hasOvertime) panelOvertime else ObsidianPrimary,
-                    pillInk = catalogInk(if (hasOvertime) panelOvertime else ObsidianPrimary),
-                )
-                if (!hasOvertime) {
-                    Text(
-                        "La chiamata viene conteggiata nelle statistiche con 0 ore di straordinario.",
-                        color = TextSecondary,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                    )
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (noOvertime) ObsidianPrimary else Color.Transparent)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (noOvertime) ObsidianPrimary else panelOncallInk.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(7.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (noOvertime) {
+                            SiteIcon("check", null, Modifier.size(13.dp), catalogInk(ObsidianPrimary))
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            "Nessuno straordinario (0 h)",
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 17.sp,
+                        )
+                        Text(
+                            "Segna solo la chiamata, senza aggiungere ore extra",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
                 }
                 AnimatedVisibility(
-                    visible = hasOvertime,
+                    visible = !noOvertime,
                     enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = panelEasing)),
                     exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
                 ) {
@@ -2198,10 +2335,10 @@ private fun ColumnScope.OnCallCalloutsContent(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     BasicTextField(
                                         value = startTime,
-                                        onValueChange = { raw ->
-                                            val filtered = filterTimeInput(raw)
-                                            startTime = filtered
-                                            recalcFromRange(filtered, endTime)
+                                        onValueChange = { next ->
+                                            val updated = applySmartInput(startTime, next)
+                                            startTime = updated
+                                            recalcFromRange(updated.text, endTime.text)
                                         },
                                         singleLine = true,
                                         textStyle = TextStyle(
@@ -2210,17 +2347,25 @@ private fun ColumnScope.OnCallCalloutsContent(
                                             fontWeight = FontWeight.SemiBold,
                                             fontFeatureSettings = "tnum",
                                         ),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         cursorBrush = SolidColor(panelOvertimeInk),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 40.dp)
+                                            .onFocusChanged { state ->
+                                                if (!state.isFocused) {
+                                                    normalizeSmartTime(startTime.text)?.let { normalized ->
+                                                        startTime = TextFieldValue(normalized, TextRange(normalized.length))
+                                                        recalcFromRange(normalized, endTime.text)
+                                                    }
+                                                }
+                                            }
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(ObsidianSurface)
                                             .padding(horizontal = 8.dp, vertical = 7.dp),
                                         decorationBox = { field ->
                                             Box(contentAlignment = Alignment.CenterStart) {
-                                                if (startTime.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 13.sp)
+                                                if (startTime.text.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 13.sp)
                                                 field()
                                             }
                                         },
@@ -2242,10 +2387,10 @@ private fun ColumnScope.OnCallCalloutsContent(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     BasicTextField(
                                         value = endTime,
-                                        onValueChange = { raw ->
-                                            val filtered = filterTimeInput(raw)
-                                            endTime = filtered
-                                            recalcFromRange(startTime, filtered)
+                                        onValueChange = { next ->
+                                            val updated = applySmartInput(endTime, next)
+                                            endTime = updated
+                                            recalcFromRange(startTime.text, updated.text)
                                         },
                                         singleLine = true,
                                         textStyle = TextStyle(
@@ -2254,17 +2399,25 @@ private fun ColumnScope.OnCallCalloutsContent(
                                             fontWeight = FontWeight.SemiBold,
                                             fontFeatureSettings = "tnum",
                                         ),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         cursorBrush = SolidColor(panelOvertimeInk),
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 40.dp)
+                                            .onFocusChanged { state ->
+                                                if (!state.isFocused) {
+                                                    normalizeSmartTime(endTime.text)?.let { normalized ->
+                                                        endTime = TextFieldValue(normalized, TextRange(normalized.length))
+                                                        recalcFromRange(startTime.text, normalized)
+                                                    }
+                                                }
+                                            }
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(ObsidianSurface)
                                             .padding(horizontal = 8.dp, vertical = 7.dp),
                                         decorationBox = { field ->
                                             Box(contentAlignment = Alignment.CenterStart) {
-                                                if (endTime.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 13.sp)
+                                                if (endTime.text.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 13.sp)
                                                 field()
                                             }
                                         },
@@ -2300,13 +2453,13 @@ private fun ColumnScope.OnCallCalloutsContent(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = overtimeHours > 0f || startTime.isNotBlank() || endTime.isNotBlank()) {
+                                    .clickable(enabled = overtimeHours > 0f || startTime.text.isNotBlank() || endTime.text.isNotBlank()) {
                                         overtimeHours = 0f
-                                        startTime = ""
-                                        endTime = ""
+                                        startTime = TextFieldValue("")
+                                        endTime = TextFieldValue("")
                                     }
                                     .padding(horizontal = 7.dp, vertical = 5.dp)
-                                    .graphicsLayer { alpha = if (overtimeHours > 0f || startTime.isNotBlank() || endTime.isNotBlank()) 1f else 0.45f },
+                                    .graphicsLayer { alpha = if (overtimeHours > 0f || startTime.text.isNotBlank() || endTime.text.isNotBlank()) 1f else 0.45f },
                             )
                         }
                         Row(
@@ -2410,24 +2563,39 @@ private fun ColumnScope.OnCallCalloutsContent(
                 modifier = Modifier.weight(1f),
                 height = 44.dp,
             ) {
-                val cleanCall = callTime.trim().takeIf { it.isNotEmpty() }
-                val cleanStart = startTime.trim().takeIf { it.isNotEmpty() }
-                val cleanEnd = endTime.trim().takeIf { it.isNotEmpty() }
-                if (cleanCall != null && parseTime(cleanCall) == null) {
-                    onFeedback(ActionFeedback("Controlla l’ora della chiamata (HH:mm)", true))
-                    return@PanelButton
+                val rawCall = callTime.text.trim()
+                val rawStart = startTime.text.trim()
+                val rawEnd = endTime.text.trim()
+                val formattedCall = if (rawCall.isNotEmpty()) {
+                    normalizeSmartTime(rawCall) ?: run {
+                        onFeedback(ActionFeedback("Controlla l’ora della chiamata (HH:mm)", true))
+                        return@PanelButton
+                    }
+                } else null
+                val formattedStart = if (hasOvertime && rawStart.isNotEmpty()) {
+                    normalizeSmartTime(rawStart) ?: run {
+                        onFeedback(ActionFeedback("Controlla l’ora di inizio intervento (HH:mm)", true))
+                        return@PanelButton
+                    }
+                } else null
+                val formattedEnd = if (hasOvertime && rawEnd.isNotEmpty()) {
+                    normalizeSmartTime(rawEnd) ?: run {
+                        onFeedback(ActionFeedback("Controlla l’ora di fine intervento (HH:mm)", true))
+                        return@PanelButton
+                    }
+                } else null
+                if (formattedCall != null) {
+                    callTime = TextFieldValue(formattedCall, TextRange(formattedCall.length))
                 }
-                if (hasOvertime && cleanStart != null && parseTime(cleanStart) == null) {
-                    onFeedback(ActionFeedback("Controlla l’ora di inizio intervento (HH:mm)", true))
-                    return@PanelButton
+                if (formattedStart != null) {
+                    startTime = TextFieldValue(formattedStart, TextRange(formattedStart.length))
                 }
-                if (hasOvertime && cleanEnd != null && parseTime(cleanEnd) == null) {
-                    onFeedback(ActionFeedback("Controlla l’ora di fine intervento (HH:mm)", true))
-                    return@PanelButton
+                if (formattedEnd != null) {
+                    endTime = TextFieldValue(formattedEnd, TextRange(formattedEnd.length))
                 }
                 val finalHours = if (hasOvertime) {
-                    if (cleanStart != null && cleanEnd != null) {
-                        val calculated = calculateCalloutDurationHours(cleanStart, cleanEnd)
+                    if (formattedStart != null && formattedEnd != null) {
+                        val calculated = calculateCalloutDurationHours(formattedStart, formattedEnd)
                         if (calculated == null) {
                             onFeedback(ActionFeedback("Controlla l’intervallo orario (durata tra 1 min e 16 ore)", true))
                             return@PanelButton
@@ -2436,13 +2604,10 @@ private fun ColumnScope.OnCallCalloutsContent(
                     } else overtimeHours
                 } else 0f
                 if (hasOvertime && finalHours <= 0f) {
-                    onFeedback(ActionFeedback("Imposta le ore di straordinario oppure scegli Nessuno (0 h)", true))
+                    onFeedback(ActionFeedback("Imposta le ore di straordinario oppure spunta Nessuno straordinario (0 h)", true))
                     return@PanelButton
                 }
                 focus.clearFocus(); keyboard?.hide()
-                val formattedCall = cleanCall?.let { parseTime(it)?.format(timeFormatter) }
-                val formattedStart = if (hasOvertime) cleanStart?.let { parseTime(it)?.format(timeFormatter) } else null
-                val formattedEnd = if (hasOvertime) cleanEnd?.let { parseTime(it)?.format(timeFormatter) } else null
                 val saved = OnCallCallout(
                     id = existingCallout?.id ?: java.util.UUID.randomUUID().toString(),
                     callTime = formattedCall,
@@ -2463,9 +2628,9 @@ private fun ColumnScope.OnCallCalloutsContent(
                 else -> "Fine intervento"
             }
             val initial = when (target) {
-                "call" -> parseTime(callTime)?.format(timeFormatter) ?: "09:00"
-                "start" -> parseTime(startTime)?.format(timeFormatter) ?: parseTime(callTime)?.format(timeFormatter) ?: "09:00"
-                else -> parseTime(endTime)?.format(timeFormatter) ?: parseTime(startTime)?.plusHours(1)?.format(timeFormatter) ?: "10:00"
+                "call" -> parseTime(callTime.text)?.format(timeFormatter) ?: "09:00"
+                "start" -> parseTime(startTime.text)?.format(timeFormatter) ?: parseTime(callTime.text)?.format(timeFormatter) ?: "09:00"
+                else -> parseTime(endTime.text)?.format(timeFormatter) ?: parseTime(startTime.text)?.plusHours(1)?.format(timeFormatter) ?: "10:00"
             }
             TurniTimePickerDialog(
                 title = title,
@@ -2474,14 +2639,14 @@ private fun ColumnScope.OnCallCalloutsContent(
                 onConfirm = { chosen ->
                     timePickerTarget = null
                     when (target) {
-                        "call" -> callTime = chosen
+                        "call" -> callTime = TextFieldValue(chosen, TextRange(chosen.length))
                         "start" -> {
-                            startTime = chosen
-                            recalcFromRange(chosen, endTime)
+                            startTime = TextFieldValue(chosen, TextRange(chosen.length))
+                            recalcFromRange(chosen, endTime.text)
                         }
                         else -> {
-                            endTime = chosen
-                            recalcFromRange(startTime, chosen)
+                            endTime = TextFieldValue(chosen, TextRange(chosen.length))
+                            recalcFromRange(startTime.text, chosen)
                         }
                     }
                 },
@@ -2581,6 +2746,7 @@ private fun ColumnScope.OnCallCalloutsContent(
         ) {
             editingId = null
             inNewForm = true
+            formSessionKey++
         }
     }
 }
