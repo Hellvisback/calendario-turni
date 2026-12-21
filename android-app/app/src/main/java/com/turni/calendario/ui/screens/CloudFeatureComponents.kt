@@ -141,6 +141,8 @@ import com.turni.calendario.ui.theme.ShiftColorStyle
 import com.turni.calendario.ui.theme.TextPrimary
 import com.turni.calendario.ui.theme.TextSecondary
 import com.turni.calendario.ui.theme.TurniThemeState
+import com.turni.calendario.ui.theme.MIN_TILE_CONTRAST_RATIO
+import com.turni.calendario.ui.theme.contrastRatio
 import com.turni.calendario.ui.theme.currentTurniPalette
 import com.turni.calendario.ui.theme.readableChartTint
 import com.turni.calendario.ui.theme.readableInk
@@ -197,11 +199,24 @@ internal fun PastelBadge(
     val brush = remember(style.codeFill, style.codeInk) {
         pastelSheenBrush(style.codeFill, style.codeInk)
     }
+    val badgeShape = RoundedCornerShape(cornerRadius)
+    val needsBorder = contrastRatio(backdrop, style.codeFill) < MIN_TILE_CONTRAST_RATIO
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(brush),
+            .clip(badgeShape)
+            .background(brush)
+            .then(
+                if (needsBorder) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = Color(currentTurniPalette.outline).copy(alpha = 0.48f),
+                        shape = badgeShape,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         content(style.codeInk)

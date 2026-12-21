@@ -71,6 +71,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -141,6 +144,7 @@ fun SettingsScreen(
     onDismiss: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val bellMotion = remember { Animatable(0f) }
     var bellJob by remember { mutableStateOf<Job?>(null) }
@@ -149,6 +153,18 @@ fun SettingsScreen(
     var deleteStep by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageType by remember { mutableStateOf(PopupType.SUCCESS) }
+    var permissionRefreshTick by remember { mutableIntStateOf(0) }
+    var autoStartAlarmPermissions by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionRefreshTick++
+            }
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(screen) {
         onSubScreenActiveChanged(screen != SettingsSubScreen.NONE)
@@ -217,6 +233,8 @@ fun SettingsScreen(
                             close()
                             onNavigateToTurni(null)
                         },
+                        autoStartPermissions = autoStartAlarmPermissions,
+                        onAutoStartConsumed = { autoStartAlarmPermissions = false },
                     )
                     SettingsSubScreen.HOLIDAYS -> HolidaysSettingsScreen(onDismiss = close)
                     SettingsSubScreen.APPEARANCE -> CloudFeatureScaffold(
@@ -335,10 +353,13 @@ fun SettingsScreen(
                             SettingsDivider(Modifier.padding(horizontal = 4.dp))
                             val alarms = ShiftRepository.smartAlarmsConfigFor(activeProfileId)
                             val activeAlarmRules = alarms.rules.count { it.isEnabled }
-                            val alarmPermissionsReady = runCatching {
-                                ShiftAlarmScheduler.canScheduleExactAlarms(context) &&
-                                    ShiftAlarmScheduler.hasNotificationPermission(context)
-                            }.getOrDefault(false)
+                            val alarmPermissionsReady = remember(permissionRefreshTick) {
+                                runCatching {
+                                    ShiftAlarmScheduler.canScheduleExactAlarms(context) &&
+                                        ShiftAlarmScheduler.hasNotificationPermission(context) &&
+                                        ShiftAlarmScheduler.canShowFullScreenAlarms(context)
+                                }.getOrDefault(false)
+                            }
                             val alarmsStatus = when {
                                 !alarms.isGlobalEnabled -> "Disattive"
                                 !alarmPermissionsReady -> "Permessi richiesti"
@@ -370,15 +391,19 @@ fun SettingsScreen(
                                     )
                                     ShiftRepository.notifyDataChanged()
                                     if (enabled) {
-                                        val hasPermissions = runCatching {
-                                            ShiftAlarmScheduler.canScheduleExactAlarms(context) &&
-                                                ShiftAlarmScheduler.hasNotificationPermission(context)
+                                        val allReady = runCatching {
+                                            val exact = ShiftAlarmScheduler.canScheduleExactAlarms(context)
+                                            val notifications = ShiftAlarmScheduler.hasNotificationPermission(context)
+                                            val fullScreen = ShiftAlarmScheduler.canShowFullScreenAlarms(context)
+                                            exact && notifications && fullScreen
                                         }.getOrDefault(false)
-                                        if (hasPermissions) {
+                                        if (allReady) {
                                             runCatching { ShiftAlarmScheduler.scheduleNextAlarm(context) }
+                                            messageType = PopupType.SUCCESS
+                                            message = "Sveglie automatiche attive"
                                         } else {
-                                            messageType = PopupType.WARNING
-                                            message = "Sveglie attivate · apri per i permessi"
+                                            autoStartAlarmPermissions = true
+                                            screen = SettingsSubScreen.SMART_ALARMS
                                         }
                                     } else {
                                         runCatching { ShiftAlarmScheduler.cancelScheduledAlarm(context) }

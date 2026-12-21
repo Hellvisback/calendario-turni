@@ -866,6 +866,15 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                             drawRoundRect(style.timeFill, Offset(left, cursor), Size(width, chipHeight), topRadius)
                             drawRoundRect(style.codeFill, Offset(left, cursor), Size(width, topHalf + rPx), topRadius)
                             drawRect(style.timeFill, Offset(left, cursor + topHalf), Size(width, chipHeight - topHalf - rPx))
+                            if (contrastRatio(cellFill, style.codeFill) < MIN_TILE_CONTRAST_RATIO) {
+                                drawRoundRect(
+                                    color = Color(palette.outline).copy(alpha = 0.48f),
+                                    topLeft = Offset(left, cursor),
+                                    size = Size(width, chipHeight),
+                                    cornerRadius = topRadius,
+                                    style = Stroke(dp(1f)),
+                                )
+                            }
                         } else {
                             val bottomRadius = CornerRadius(rPx * (1f - attachBlend))
                             val topPath = chipClip.apply {
@@ -885,6 +894,13 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                             }
                             drawPath(topPath, style.timeFill.copy(alpha = badgeAlpha))
                             drawContext.canvas.save();drawContext.canvas.clipPath(topPath);drawRect(style.codeFill.copy(alpha=badgeAlpha),Offset(left,cursor),Size(width,topHalf));drawContext.canvas.restore()
+                            if (contrastRatio(cellFill, style.codeFill) < MIN_TILE_CONTRAST_RATIO) {
+                                drawPath(
+                                    path = topPath,
+                                    color = Color(palette.outline).copy(alpha = 0.48f * badgeAlpha),
+                                    style = Stroke(dp(1f)),
+                                )
+                            }
                         }
                         if(!subdued)drawRoundRect(style.accent.copy(alpha=badgeAlpha),Offset(left+dp(2f),cursor+dp(5f)),Size(dp(1.5f),dp(baseChip-10f)),CornerRadius(dp(1f)))
                         label(getCompactShiftCode(def.id,def.shortCode),center,cursor+dp(baseChip*.27f),11f,if(merged)readableInk(lerp(baseCellBackground(item),style.codeFill,operationReveal(item)),style.codeInk)else style.codeInk,true,maxWidth=width/px-10f)

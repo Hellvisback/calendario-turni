@@ -14,7 +14,13 @@ class ShiftAlarmReceiver : BroadcastReceiver() {
     private fun handleNativeAlarm(context: Context, intent: Intent) {
         if (intent.action == ACTION_TRIGGER_SHIFT_ALARM) {
             // Application.onCreate restores persisted rules before a cold-start receiver.
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            val wakeLock = powerManager?.newWakeLock(
+                android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                "TurniSync:AlarmReceiverWake",
+            )
             try {
+                wakeLock?.acquire(10_000L)
                 androidx.core.content.ContextCompat.startForegroundService(context,
                     Intent(context, ShiftAlarmService::class.java).apply {
                         action = ShiftAlarmService.ACTION_RING
@@ -23,6 +29,8 @@ class ShiftAlarmReceiver : BroadcastReceiver() {
             } catch (error: RuntimeException) {
                 Log.e(TAG, "Alarm playback service could not start", error)
                 ShiftAlarmService.recordDelivery(context, "error", error.javaClass.simpleName)
+            } finally {
+                wakeLock?.let { if (it.isHeld) it.release() }
             }
         }
         val rescheduleActions = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,

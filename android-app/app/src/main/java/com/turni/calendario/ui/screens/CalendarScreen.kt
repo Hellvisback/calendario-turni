@@ -96,8 +96,6 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
     var eraseAnchor by remember{mutableStateOf<LocalDate?>(null)}
     var bellAnchor by remember{mutableStateOf<LocalDate?>(null)}
     var eraseDate by remember{mutableStateOf<LocalDate?>(null)}
-    var selectShift by remember{mutableStateOf<LocalDate?>(null)}
-    var addSecondary by remember{mutableStateOf(false)}
     var workMenu by remember{mutableStateOf(false)}
     var lastWorkMenuDismissMs by remember{mutableStateOf(0L)}
     var feedback by remember{mutableStateOf<ActionFeedback?>(null)}
@@ -248,12 +246,29 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
             Row(Modifier.fillMaxWidth().height(56.dp),verticalAlignment=Alignment.CenterVertically) {
                 Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
                     IconButton(onClick={changeMonth(-1)},modifier=Modifier.size(32.dp)){SiteIcon("chevron-left","Mese precedente",Modifier.size(21.dp))}
-                    Text(androidx.compose.ui.text.buildAnnotatedString {
-                        append(month.month.getDisplayName(TextStyle.FULL,Locale.ITALIAN).replaceFirstChar{it.titlecase(Locale.ITALIAN)})
-                        pushStyle(androidx.compose.ui.text.SpanStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=BrandInk))
-                        append(" "+month.year);pop()
-                    },color=TextPrimary,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,
-                        modifier=Modifier.weight(1f,fill=false))
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            month.month.getDisplayName(TextStyle.FULL, Locale.ITALIAN)
+                                .replaceFirstChar { it.titlecase(Locale.ITALIAN) },
+                            color = TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Text(
+                            "${month.year}",
+                            Modifier.padding(start = 8.dp),
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
                     IconButton(onClick={changeMonth(1)},modifier=Modifier.size(32.dp)){SiteIcon("chevron-right","Mese successivo",Modifier.size(21.dp))}
                     AnimatedVisibility(
                         visibleState=todayButtonState,
@@ -374,11 +389,12 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                 }
             }
         }
-        AnimatedVisibility(selectedDate!=null&&!editing&&selectShift==null&&eraseDate==null,enter=slideInVertically(spring(.9f,340f)){(56*density).roundToInt()}+fadeIn(),
+        AnimatedVisibility(selectedDate!=null&&!editing&&eraseDate==null,enter=slideInVertically(spring(.9f,340f)){(56*density).roundToInt()}+fadeIn(),
             exit=slideOutVertically(spring(1f,440f)){(56*density).roundToInt()}+fadeOut(),
             modifier=Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=17.dp).keyboardAwarePanelClearance(96.dp)) {
-            NativeDayCard(lastDate,onClose={selectedDate=null},onSelectShift={addSecondary=it;selectShift=lastDate},
-                onFeedback={feedback=it},onDateChange={lastDate=it;selectedDate=it;if(YearMonth.from(it)!=month)monthKey=YearMonth.from(it).toString()})
+            NativeDayCard(lastDate,onClose={selectedDate=null},
+                onFeedback={feedback=it},onDateChange={lastDate=it;selectedDate=it;if(YearMonth.from(it)!=month)monthKey=YearMonth.from(it).toString()},
+                onNavigateToTurni=onNavigateToTurni)
         }
         AnimatedVisibility(editing,enter=slideInVertically(spring(.95f,380f)){it}+fadeIn(),
             exit=slideOutVertically(spring(1f,420f)){it}+fadeOut(),
@@ -393,10 +409,6 @@ fun CalendarScreen(active:Boolean=true,onEditModeActiveChanged:(Boolean)->Unit={
                 feedback=ActionFeedback("Turno eliminato",true)
             })
         }
-        selectShift?.let{date-> NativeShiftChooser(onDismiss={selectShift=null},onChoose={id->
-            if(addSecondary)ShiftRepository.addSecondaryShift(date,id)else ShiftRepository.replaceShift(date,id)
-            feedback=ActionFeedback(if(addSecondary)"Turno aggiunto" else "Turno aggiornato",false)
-        },onNavigateToTurni=onNavigateToTurni)}
     }
 }
 

@@ -1,13 +1,18 @@
 package com.turni.calendario.ui.screens
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -73,9 +78,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.turni.calendario.alarm.AlarmPermissionSnapshot
+import com.turni.calendario.alarm.AlarmPermissionStep
 import com.turni.calendario.alarm.ShiftAlarmReceiver
 import com.turni.calendario.alarm.ShiftAlarmScheduler
 import com.turni.calendario.alarm.ShiftAlarmService
+import com.turni.calendario.alarm.corePermissionsReady
+import com.turni.calendario.alarm.resolveNextAlarmPermissionStep
 import com.turni.calendario.model.ShiftAlarmRule
 import com.turni.calendario.model.ShiftCategory
 import com.turni.calendario.model.ShiftDefinition
@@ -108,6 +117,8 @@ import java.util.Locale
 fun SmartAlarmsSettingsScreen(
     onDismiss: () -> Unit,
     onNavigateToTurni: (() -> Unit)? = null,
+    autoStartPermissions: Boolean = false,
+    onAutoStartConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
@@ -119,6 +130,11 @@ fun SmartAlarmsSettingsScreen(
     var feedbackType by remember { mutableStateOf(PopupType.INFO) }
     var tab by remember { mutableIntStateOf(0) }
     var pendingTest by remember { mutableStateOf(false) }
+    var permissionWizardActive by remember { mutableStateOf(false) }
+    var lastWizardStep by remember { mutableStateOf<AlarmPermissionStep?>(null) }
+    var runtimeNotifRequested by remember { mutableStateOf(false) }
+    var fullScreenAskedThisSession by remember { mutableStateOf(false) }
+    var pendingTestAlarmAfterPermissions by remember { mutableStateOf(false) }
     LaunchedEffect(pendingTest) {
         if (pendingTest) {
             delay(31_000L)
@@ -148,46 +164,190 @@ fun SmartAlarmsSettingsScreen(
         feedbackType = type
     }
 
-    fun openSettings(intent: Intent) {
+    fun openSettings(intent: Intent, fallbackToAppDetails: Boolean = false) {
         try {
             context.startActivity(intent)
         } catch (_: RuntimeException) {
-            report("Impostazioni non disponibili su questo dispositivo", PopupType.ERROR)
-        }
-    }
-
-    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        refresh++
-        if (!it) report("Consenti le notifiche nelle impostazioni per ricevere e fermare le sveglie", PopupType.WARNING)
-    }
-
-    fun permissionsReady(): Boolean {
-        ShiftAlarmService.ensureChannel(context)
-        if (!ShiftAlarmScheduler.canScheduleExactAlarms(context)) {
-            if (Build.VERSION.SDK_INT >= 31) {
-                openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
-            }
-            report("Consenti Sveglie e promemoria, poi ripeti la prova", PopupType.WARNING)
-            return false
-        }
-        if (!ShiftAlarmScheduler.hasNotificationPermission(context)) {
-            if (Build.VERSION.SDK_INT >= 33 && context.applicationInfo.targetSdkVersion >= 33) {
-                notificationLauncher.launch("android.permission.POST_NOTIFICATIONS")
+            if (fallbackToAppDetails) {
+                try {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${context.packageName}"),
+                        ),
+                    )
+                } catch (_: RuntimeException) {
+                    report("Impostazioni non disponibili su questo dispositivo", PopupType.ERROR)
+                }
             } else {
-                // Older Android releases expose notification controls through system settings.
-                openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                report("Impostazioni non disponibili su questo dispositivo", PopupType.ERROR)
             }
-            report("Abilita le notifiche delle sveglie, poi ripeti la prova", PopupType.WARNING)
-            return false
         }
+    }
+
+    fun readAlarmPermissionSnapshot(): AlarmPermissionSnapshot {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val runtimePostNotificationsGranted = if (Build.VERSION.SDK_INT >= 33) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val channelBlocked = manager
+            ?.getNotificationChannel(ShiftAlarmReceiver.CHANNEL_ID)
+            ?.importance == NotificationManager.IMPORTANCE_NONE
+        return AlarmPermissionSnapshot(
+            sdkInt = Build.VERSION.SDK_INT,
+            exactAlarmGranted = ShiftAlarmScheduler.canScheduleExactAlarms(context),
+            notificationsEnabled = notificationsEnabled,
+            runtimePostNotificationsGranted = runtimePostNotificationsGranted,
+            notificationChannelBlocked = channelBlocked,
+            fullScreenIntentGranted = ShiftAlarmScheduler.canShowFullScreenAlarms(context),
+        )
+    }
+
+    fun isStepSatisfied(step: AlarmPermissionStep, snapshot: AlarmPermissionSnapshot): Boolean = when (step) {
+        AlarmPermissionStep.EXACT_ALARM -> snapshot.sdkInt < 31 || snapshot.exactAlarmGranted
+        AlarmPermissionStep.NOTIFICATIONS_RUNTIME -> snapshot.sdkInt < 33 || snapshot.runtimePostNotificationsGranted
+        AlarmPermissionStep.NOTIFICATIONS_SETTINGS -> {
+            snapshot.notificationsEnabled &&
+                !snapshot.notificationChannelBlocked &&
+                (snapshot.sdkInt < 33 || snapshot.runtimePostNotificationsGranted)
+        }
+        AlarmPermissionStep.FULL_SCREEN_INTENT -> snapshot.sdkInt < 34 || snapshot.fullScreenIntentGranted
+    }
+
+    var advanceWizardRef by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    var skipNextResumeCancel by remember { mutableStateOf(false) }
+
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refresh++
-        return true
+        if (granted) {
+            ShiftAlarmScheduler.scheduleNextAlarm(context)
+            if (permissionWizardActive) {
+                skipNextResumeCancel = true
+                advanceWizardRef?.invoke(pendingTestAlarmAfterPermissions)
+            }
+        } else {
+            if (permissionWizardActive) {
+                permissionWizardActive = false
+                lastWizardStep = null
+                pendingTestAlarmAfterPermissions = false
+            }
+            report("Consenti le notifiche nelle impostazioni per ricevere e fermare le sveglie", PopupType.WARNING)
+        }
+    }
+
+    fun advancePermissionWizard(forTest: Boolean = false): Boolean {
+        ShiftAlarmService.ensureChannel(context)
+        if (forTest) pendingTestAlarmAfterPermissions = true
+        val snapshot = readAlarmPermissionSnapshot()
+        val nextStep = resolveNextAlarmPermissionStep(
+            snapshot = snapshot,
+            runtimeAlreadyRequested = runtimeNotifRequested,
+            includeFullScreen = !fullScreenAskedThisSession,
+        )
+        val suffix = if (forTest || pendingTestAlarmAfterPermissions) ", poi ripeti la prova" else ""
+        return when (nextStep) {
+            AlarmPermissionStep.EXACT_ALARM -> {
+                permissionWizardActive = true
+                lastWizardStep = AlarmPermissionStep.EXACT_ALARM
+                openSettings(
+                    Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:${context.packageName}"),
+                    ),
+                    fallbackToAppDetails = true,
+                )
+                report("Consenti Sveglie e promemoria$suffix", PopupType.WARNING)
+                false
+            }
+            AlarmPermissionStep.NOTIFICATIONS_RUNTIME -> {
+                permissionWizardActive = true
+                lastWizardStep = AlarmPermissionStep.NOTIFICATIONS_RUNTIME
+                runtimeNotifRequested = true
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                false
+            }
+            AlarmPermissionStep.NOTIFICATIONS_SETTINGS -> {
+                permissionWizardActive = true
+                lastWizardStep = AlarmPermissionStep.NOTIFICATIONS_SETTINGS
+                val onlyChannelBlocked = snapshot.notificationsEnabled &&
+                    (snapshot.sdkInt < 33 || snapshot.runtimePostNotificationsGranted) &&
+                    snapshot.notificationChannelBlocked
+                val settingsIntent = if (onlyChannelBlocked) {
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, ShiftAlarmReceiver.CHANNEL_ID)
+                } else {
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+                openSettings(settingsIntent, fallbackToAppDetails = true)
+                report("Abilita le notifiche delle sveglie$suffix", PopupType.WARNING)
+                false
+            }
+            AlarmPermissionStep.FULL_SCREEN_INTENT -> {
+                permissionWizardActive = true
+                lastWizardStep = AlarmPermissionStep.FULL_SCREEN_INTENT
+                fullScreenAskedThisSession = true
+                if (Build.VERSION.SDK_INT >= 34) {
+                    openSettings(
+                        Intent(
+                            Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            Uri.parse("package:${context.packageName}"),
+                        ),
+                        fallbackToAppDetails = true,
+                    )
+                }
+                report("Attiva schermo bloccato per vedere la sveglia", PopupType.WARNING)
+                false
+            }
+            null -> {
+                val runTest = pendingTestAlarmAfterPermissions
+                permissionWizardActive = false
+                lastWizardStep = null
+                pendingTestAlarmAfterPermissions = false
+                ShiftAlarmScheduler.scheduleNextAlarm(context)
+                refresh++
+                if (runTest) {
+                    val ok = ShiftAlarmScheduler.scheduleTestAlarm(context)
+                    pendingTest = ok
+                    report(
+                        if (ok) "Prova programmata tra 10 secondi. Puoi spegnere lo schermo." else "Prova non programmata: controlla le autorizzazioni",
+                        if (ok) PopupType.SUCCESS else PopupType.ERROR,
+                    )
+                } else {
+                    report("Sveglie automatiche pronte", PopupType.SUCCESS)
+                }
+                true
+            }
+        }
+    }
+
+    advanceWizardRef = { forTest -> advancePermissionWizard(forTest) }
+
+    LaunchedEffect(autoStartPermissions) {
+        if (autoStartPermissions) {
+            onAutoStartConsumed()
+            permissionWizardActive = true
+            advancePermissionWizard()
+        }
     }
 
     fun updateRule(id: String, update: (ShiftAlarmRule) -> ShiftAlarmRule) {
         ShiftRepository.updateSmartAlarmRule(id, update)
         val latest = ShiftRepository.smartAlarmsConfig
-        if (latest.rules.any { it.shiftDefId == id && it.isEnabled } && latest.isGlobalEnabled) permissionsReady()
+        if (latest.rules.any { it.shiftDefId == id && it.isEnabled } && latest.isGlobalEnabled) {
+            val snapshot = readAlarmPermissionSnapshot()
+            if (!corePermissionsReady(snapshot)) {
+                permissionWizardActive = true
+                advancePermissionWizard()
+            }
+        }
         ShiftAlarmScheduler.scheduleNextAlarm(context)
         refresh++
     }
@@ -195,14 +355,27 @@ fun SmartAlarmsSettingsScreen(
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                refresh++
+                val snapshot = readAlarmPermissionSnapshot()
                 val latest = ShiftRepository.smartAlarmsConfig
-                if (latest.isGlobalEnabled &&
-                    ShiftAlarmScheduler.canScheduleExactAlarms(context) &&
-                    ShiftAlarmScheduler.hasNotificationPermission(context)
-                ) {
+                if (latest.isGlobalEnabled && corePermissionsReady(snapshot)) {
                     ShiftAlarmScheduler.scheduleNextAlarm(context)
                 }
-                refresh++
+                if (permissionWizardActive) {
+                    if (skipNextResumeCancel) {
+                        skipNextResumeCancel = false
+                    } else {
+                        val previousStep = lastWizardStep
+                        if (previousStep == null || isStepSatisfied(previousStep, snapshot)) {
+                            advancePermissionWizard(forTest = pendingTestAlarmAfterPermissions)
+                        } else {
+                            // Returning without granting stops the wizard cleanly to prevent redirect loops.
+                            permissionWizardActive = false
+                            lastWizardStep = null
+                            pendingTestAlarmAfterPermissions = false
+                        }
+                    }
+                }
             }
         }
         lifecycle.lifecycle.addObserver(observer)
@@ -311,8 +484,13 @@ fun SmartAlarmsSettingsScreen(
                             val latest = ShiftRepository.smartAlarmsConfig
                             ShiftRepository.smartAlarmsConfig = latest.copy(isGlobalEnabled = enabled)
                             if (enabled) {
-                                if (permissionsReady()) {
+                                val snapshot = readAlarmPermissionSnapshot()
+                                if (corePermissionsReady(snapshot) && (snapshot.sdkInt < 34 || snapshot.fullScreenIntentGranted)) {
                                     ShiftAlarmScheduler.scheduleNextAlarm(context)
+                                    report("Sveglie automatiche pronte", PopupType.SUCCESS)
+                                } else {
+                                    permissionWizardActive = true
+                                    advancePermissionWizard()
                                 }
                             } else {
                                 ShiftAlarmScheduler.cancelScheduledAlarm(context)
@@ -324,24 +502,22 @@ fun SmartAlarmsSettingsScreen(
                     )
                 }
                 SettingsDivider()
-                val nextAlarmText = if (scheduled == null) {
-                    if (!config.isGlobalEnabled) {
-                        "Sveglie in pausa"
-                    } else if (!exact || !notifications) {
-                        "Autorizzazioni da completare"
-                    } else {
-                        "Nessuna sveglia programmata"
-                    }
-                } else {
-                    "Prossima: " + scheduled.triggerDateTime.format(
+                val needsCorePermission = config.isGlobalEnabled && (!exact || !notifications)
+                val needsFullScreen = config.isGlobalEnabled && !needsCorePermission && Build.VERSION.SDK_INT >= 34 && !fullScreen
+                val needsPermission = needsCorePermission || needsFullScreen
+                val nextAlarmText = when {
+                    needsCorePermission -> "Completa autorizzazioni →"
+                    needsFullScreen -> "Attiva schermo bloccato →"
+                    scheduled != null -> "Prossima: " + scheduled.triggerDateTime.format(
                         DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.ITALIAN),
                     )
+                    !config.isGlobalEnabled -> "Sveglie in pausa"
+                    else -> "Nessuna sveglia programmata"
                 }
-                val needsPermission = config.isGlobalEnabled && (!exact || !notifications)
                 val pillFill by animateColorAsState(
                     targetValue = when {
-                        scheduled != null -> ObsidianPrimaryContainer
                         needsPermission -> Color(palette.warning.fill)
+                        scheduled != null -> ObsidianPrimaryContainer
                         else -> ObsidianSurfaceContainer
                     },
                     animationSpec = tween(180),
@@ -349,8 +525,8 @@ fun SmartAlarmsSettingsScreen(
                 )
                 val pillInk by animateColorAsState(
                     targetValue = when {
-                        scheduled != null -> BrandInk
                         needsPermission -> Color(palette.warning.ink)
+                        scheduled != null -> BrandInk
                         else -> TextSecondary
                     },
                     animationSpec = tween(180),
@@ -363,6 +539,15 @@ fun SmartAlarmsSettingsScreen(
                     ink = pillInk,
                     icon = pillIcon,
                     progress = bellMotion.value,
+                    modifier = if (needsPermission) {
+                        Modifier.bouncyClickable {
+                            if (needsFullScreen) fullScreenAskedThisSession = false
+                            permissionWizardActive = true
+                            advancePermissionWizard()
+                        }
+                    } else {
+                        Modifier
+                    },
                 )
             }
 
@@ -440,7 +625,13 @@ fun SmartAlarmsSettingsScreen(
                                                 rules = rules,
                                                 disabledAlarmIds = if (enable) emptySet() else current.disabledAlarmIds,
                                             )
-                                            if (enable && current.isGlobalEnabled) permissionsReady()
+                                            if (enable && current.isGlobalEnabled) {
+                                                val snapshot = readAlarmPermissionSnapshot()
+                                                if (!corePermissionsReady(snapshot)) {
+                                                    permissionWizardActive = true
+                                                    advancePermissionWizard()
+                                                }
+                                            }
                                             ShiftAlarmScheduler.scheduleNextAlarm(context)
                                             ShiftRepository.notifyDataChanged()
                                             bellJob = scope.triggerAlarmMotion(bellMotion, bellJob, 560)
@@ -628,7 +819,13 @@ fun SmartAlarmsSettingsScreen(
                                         checked = alarm.isEnabled,
                                         onCheckedChange = { enabled ->
                                             ShiftAlarmScheduler.toggleAlarmId(context, alarm.id, enabled)
-                                            if (enabled) permissionsReady()
+                                            if (enabled) {
+                                                val snapshot = readAlarmPermissionSnapshot()
+                                                if (!corePermissionsReady(snapshot)) {
+                                                    permissionWizardActive = true
+                                                    advancePermissionWizard()
+                                                }
+                                            }
                                             rowMotionJob = scope.triggerAlarmMotion(rowMotion, rowMotionJob, 540)
                                             refresh++
                                         },
@@ -737,7 +934,10 @@ fun SmartAlarmsSettingsScreen(
                                             lineHeight = 16.sp,
                                         )
                                     }
-                                    AlarmPermissionRow("Sveglie esatte", exact) { permissionsReady() }
+                                    AlarmPermissionRow("Sveglie esatte", exact) {
+                                        permissionWizardActive = true
+                                        advancePermissionWizard()
+                                    }
                                     AlarmPermissionRow("Notifiche delle sveglie", notifications) {
                                         ShiftAlarmService.ensureChannel(context)
                                         openSettings(
@@ -788,7 +988,7 @@ fun SmartAlarmsSettingsScreen(
                                             label = "Prova tra 10 s",
                                             icon = "timer",
                                             onClick = {
-                                                if (permissionsReady()) {
+                                                if (corePermissionsReady(readAlarmPermissionSnapshot())) {
                                                     val ok = ShiftAlarmScheduler.scheduleTestAlarm(context)
                                                     pendingTest = ok
                                                     if (ok) {
@@ -798,6 +998,9 @@ fun SmartAlarmsSettingsScreen(
                                                         if (ok) "Prova programmata tra 10 secondi. Puoi spegnere lo schermo." else "Prova non programmata: controlla le autorizzazioni",
                                                         if (ok) PopupType.SUCCESS else PopupType.ERROR,
                                                     )
+                                                } else {
+                                                    permissionWizardActive = true
+                                                    advancePermissionWizard(forTest = true)
                                                 }
                                             },
                                             modifier = Modifier.weight(1f),

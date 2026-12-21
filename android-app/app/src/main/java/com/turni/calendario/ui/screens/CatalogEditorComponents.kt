@@ -122,6 +122,9 @@ import com.turni.calendario.ui.theme.BrandInk
 import com.turni.calendario.ui.theme.CalendarSurface
 import com.turni.calendario.ui.theme.CalendarWeekend
 import com.turni.calendario.ui.theme.ColorNegative
+import com.turni.calendario.ui.theme.DarkCalendarBackdrop
+import com.turni.calendario.ui.theme.LightCalendarBackdrop
+import com.turni.calendario.ui.theme.MIN_TILE_CONTRAST_RATIO
 import com.turni.calendario.ui.theme.ObsidianBackground
 import com.turni.calendario.ui.theme.ObsidianPrimary
 import com.turni.calendario.ui.theme.ObsidianPrimaryContainer
@@ -132,12 +135,14 @@ import com.turni.calendario.ui.theme.OnBrand
 import com.turni.calendario.ui.theme.TextPrimary
 import com.turni.calendario.ui.theme.TextSecondary
 import com.turni.calendario.ui.theme.TurniThemeState
+import com.turni.calendario.ui.theme.checkColorDualThemeReadability
 import com.turni.calendario.ui.theme.contrastRatio
 import com.turni.calendario.ui.theme.currentTurniPalette
 import com.turni.calendario.ui.theme.readableInk
 import com.turni.calendario.ui.theme.readablePigment
 import com.turni.calendario.ui.theme.shiftColorStyle
 import com.turni.calendario.ui.theme.shiftDisplayColor
+import com.turni.calendario.ui.theme.suggestDistinctColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -722,19 +727,37 @@ fun UniversalColorPickerRow(
     selectedColorHex: Long,
     showNames: Boolean = false,
     shiftId: String? = null,
+    existingColors: List<Long> = emptyList(),
     onColorSelected: (Long) -> Unit,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     val pickerPhase = remember { Animatable(0f) }
     val pickerScope = rememberCoroutineScope()
     var pickerJob by remember { mutableStateOf<Job?>(null) }
-    fun display(value: Long) = shiftDisplayColor(Color(value), definitionId = shiftId)
+    val dark = TurniThemeState.dark
+    fun display(value: Long) = shiftDisplayColor(Color(value), dark = dark, definitionId = shiftId)
     val selectedColor = display(selectedColorHex)
-    val swatchNames = remember { listOf("Ambra", "Corallo", "Lavanda", "Menta", "Azzurro", "Perla") }
+    val suggested = remember(existingColors, selectedColorHex, dark) {
+        suggestDistinctColors(
+            existingColors = existingColors,
+            count = 6,
+            currentColor = selectedColorHex,
+            dark = dark,
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (existingColors.isNotEmpty()) {
+            Text(
+                text = "Consigliati in base ai colori già usati",
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                color = TextSecondary,
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            catalogPastelColors.forEachIndexed { index, value ->
+            suggested.forEach { candidate ->
+                val value = candidate.hex
                 val swatchColor = display(value)
                 val isSelected = swatchColor == selectedColor
                 Column(
@@ -748,18 +771,19 @@ fun UniversalColorPickerRow(
                         selected = isSelected,
                         size = if (showNames) 42.dp else 40.dp,
                         cornerRadius = if (showNames) 11.dp else 10.dp,
-                        contentDescription = swatchNames[index],
+                        contentDescription = candidate.name,
                         shiftId = shiftId,
                         onClick = { onColorSelected(value) },
                     )
                     if (showNames) {
                         Text(
-                            text = swatchNames[index],
+                            text = candidate.name,
                             fontSize = 10.sp,
                             lineHeight = 13.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (isSelected) TextPrimary else TextSecondary,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 5.dp),
                         )
                     }
@@ -864,7 +888,11 @@ fun UniversalColorPickerRow(
         }
     }
     if (showPicker) {
-        CustomColorPickerDialog(colorToLong(selectedColor), { showPicker = false }) {
+        CustomColorPickerDialog(
+            initialColorHex = colorToLong(selectedColor),
+            onDismiss = { showPicker = false },
+            existingColors = existingColors,
+        ) {
             onColorSelected(it)
             showPicker = false
         }
@@ -922,6 +950,7 @@ private fun CatalogWorkIconMotion(
 fun CustomColorPickerDialog(
     initialColorHex: Long,
     onDismiss: () -> Unit,
+    existingColors: List<Long> = emptyList(),
     onColorSelected: (Long) -> Unit,
 ) {
     val initialHsv = remember(initialColorHex) {
@@ -932,7 +961,18 @@ fun CustomColorPickerDialog(
     var brightness by remember { mutableStateOf(initialHsv[2]) }
     var hex by remember { mutableStateOf(colorToHex(Color(initialColorHex))) }
     val selected = hsvToColor(hue, saturation, brightness)
+    val selectedLong = colorToLong(selected)
     val valid = Regex("#[0-9a-fA-F]{6}").matches(hex)
+    val dark = TurniThemeState.dark
+    val suggested = remember(existingColors, initialColorHex, dark) {
+        suggestDistinctColors(
+            existingColors = existingColors,
+            count = 6,
+            currentColor = initialColorHex,
+            dark = dark,
+        )
+    }
+    val contrastWarning = remember(selectedLong) { checkColorDualThemeReadability(selectedLong) }
     fun updateHex() {
         hex = colorToHex(hsvToColor(hue, saturation, brightness))
     }
@@ -966,10 +1006,11 @@ fun CustomColorPickerDialog(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            catalogPastelColors.forEach { value ->
-                val swatchColor = Color(value)
-                val isSelected = colorToLong(selected) == value ||
-                    shiftDisplayColor(selected) == shiftDisplayColor(swatchColor)
+            suggested.forEach { candidate ->
+                val value = candidate.hex
+                val swatchColor = shiftDisplayColor(Color(value), dark = dark)
+                val isSelected = selectedLong == value ||
+                    shiftDisplayColor(selected, dark = dark) == swatchColor
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center,
@@ -979,7 +1020,7 @@ fun CustomColorPickerDialog(
                         selected = isSelected,
                         size = 42.dp,
                         cornerRadius = 11.dp,
-                        contentDescription = colorToHex(swatchColor),
+                        contentDescription = candidate.name,
                         onClick = {
                             val hsv = FloatArray(3)
                             android.graphics.Color.colorToHSV(value.toInt(), hsv)
@@ -1085,6 +1126,67 @@ fun CustomColorPickerDialog(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                Triple("Chiaro", LightCalendarBackdrop, Color(0xFF718592)),
+                Triple("Scuro", DarkCalendarBackdrop, Color(0xFF8496A4)),
+            ).forEach { (label, backdrop, outline) ->
+                val pillFill = selected
+                val pillInk = readableInk(pillFill, Color(0xFF211728))
+                val needsEdge = contrastRatio(backdrop, pillFill) < MIN_TILE_CONTRAST_RATIO
+                val pillShape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(backdrop)
+                        .border(1.dp, outline.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .background(pillFill)
+                            .then(
+                                if (needsEdge) Modifier.border(1.dp, outline.copy(alpha = 0.48f), pillShape)
+                                else Modifier,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "TUR",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = pillInk,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = readableInk(backdrop, Color(0xFF182D3A)),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(visible = contrastWarning != null) {
+            contrastWarning?.let { warning ->
+                Text(
+                    text = warning.message,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = Color(currentTurniPalette.warning.ink),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CatalogButton("Annulla", { finish(onDismiss) }, Modifier.weight(1f))
@@ -1111,6 +1213,7 @@ fun ShiftEditorScreen(
     onSave: (ShiftDefinition) -> Unit,
     onDelete: (String) -> Unit,
     allowWorkSelection: Boolean = true,
+    existingColors: List<Long> = emptyList(),
 ) {
     var name by remember(shift.id) { mutableStateOf(shift.name) }
     var code by remember(shift.id) { mutableStateOf(shift.shortCode.take(4)) }
@@ -1563,7 +1666,11 @@ fun ShiftEditorScreen(
             }
 
             CatalogGroup("Colore") {
-                UniversalColorPickerRow(color, shiftId = shift.id) { color = it }
+                UniversalColorPickerRow(
+                    selectedColorHex = color,
+                    shiftId = shift.id,
+                    existingColors = existingColors,
+                ) { color = it }
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -2331,6 +2438,7 @@ fun WorkProfileEditorScreen(
     onDismiss: () -> Unit,
     onSave: (WorkProfile) -> Unit,
     onDelete: ((String) -> Unit)? = null,
+    existingColors: List<Long> = emptyList(),
 ) {
     val context = LocalContext.current
     var name by remember(profile.id) { mutableStateOf(profile.name) }
@@ -2642,7 +2750,11 @@ fun WorkProfileEditorScreen(
             }
 
             CatalogGroup("Colore del lavoro", outlined = true) {
-                UniversalColorPickerRow(color, showNames = true) { color = it }
+                UniversalColorPickerRow(
+                    selectedColorHex = color,
+                    showNames = true,
+                    existingColors = existingColors,
+                ) { color = it }
             }
 
             val summaryParts = buildList {

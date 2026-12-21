@@ -610,15 +610,21 @@ internal fun NativeEditToolbar(mode: CalendarEditMode, brush: String, rotationId
 
 private sealed interface DayCardPage {
     data object Overview : DayCardPage
+    data class SelectShift(val addSecondary: Boolean) : DayCardPage
     data class ShiftDetails(val shiftId: String) : DayCardPage
     data object Annotations : DayCardPage
     data class OnCallCallouts(val editingCalloutId: String? = null, val startInNewForm: Boolean = false) : DayCardPage
 }
 
 @Composable
-internal fun NativeDayCard(date: LocalDate, onClose: () -> Unit, onSelectShift: (Boolean) -> Unit,
-    onFeedback: (ActionFeedback) -> Unit, onDateChange: (LocalDate) -> Unit = {},
-    onDetailsActive: (Boolean) -> Unit = {}) {
+internal fun NativeDayCard(
+    date: LocalDate,
+    onClose: () -> Unit,
+    onFeedback: (ActionFeedback) -> Unit,
+    onDateChange: (LocalDate) -> Unit = {},
+    onDetailsActive: (Boolean) -> Unit = {},
+    onNavigateToTurni: (Int) -> Unit = {},
+) {
     val defs = ShiftRepository.shiftDefinitions.associateBy { it.id }
     val shifts = ShiftRepository.getShiftsForDate(date)
         .filter { defs[it.shiftDefId]?.workProfileId == ShiftRepository.activeWorkProfileId }
@@ -646,6 +652,24 @@ internal fun NativeDayCard(date: LocalDate, onClose: () -> Unit, onSelectShift: 
             border = BorderStroke(1.dp, ObsidianBorder), shadowElevation = 12.dp) {
             Column(Modifier.fillMaxWidth().heightIn(max = maxPanelHeight).padding(10.dp)) {
                 when (currentPage) {
+                    is DayCardPage.SelectShift -> {
+                        SelectShiftContent(
+                            date = date,
+                            addSecondary = currentPage.addSecondary,
+                            onBack = { page = DayCardPage.Overview },
+                            onClose = onClose,
+                            onChoose = { id ->
+                                if (currentPage.addSecondary) ShiftRepository.addSecondaryShift(date, id)
+                                else ShiftRepository.replaceShift(date, id)
+                                onFeedback(ActionFeedback(if (currentPage.addSecondary) "Turno aggiunto" else "Turno aggiornato", false))
+                                page = DayCardPage.Overview
+                            },
+                            onNavigateToTurni = { tab ->
+                                onClose()
+                                onNavigateToTurni(tab)
+                            },
+                        )
+                    }
                     is DayCardPage.Annotations -> {
                         DayAnnotationsContent(date, maxPanelHeight - 20.dp, onBack = { page = DayCardPage.Overview }, onClose = onClose, onFeedback = onFeedback)
                     }
@@ -927,8 +951,8 @@ internal fun NativeDayCard(date: LocalDate, onClose: () -> Unit, onSelectShift: 
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (shifts.isNotEmpty()) PanelButton(if (shifts.size > 1) "Cambia turni" else "Cambia turno", "swap",
-                                modifier = Modifier.weight(1f), onClick = { onSelectShift(false) })
-                            PanelButton("Aggiungi turno", "circle-plus", true, Modifier.weight(1f)) { onSelectShift(true) }
+                                modifier = Modifier.weight(1f), onClick = { page = DayCardPage.SelectShift(false) })
+                            PanelButton("Aggiungi turno", "circle-plus", true, Modifier.weight(1f)) { page = DayCardPage.SelectShift(true) }
                         }
                     }
                 }
@@ -1049,47 +1073,51 @@ internal fun NativeBottomDialog(onClose: () -> Unit, bottomInset: Dp = 96.dp, di
     LaunchedEffect(Unit) { visible = true }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
-        val dark=TurniThemeState.dark
-        val chrome=ObsidianBackground.toArgb()
-        DisposableEffect(view,dark,chrome,dimAmount) {
-            // Apply after attachment: showing a dialog can reset its initial system-bar flags.
-            val applyChrome=Runnable {
-                val window=(view as? DialogWindowProvider)?.window
+        val dark = TurniThemeState.dark
+        DisposableEffect(view, dark, dimAmount) {
+            // Apply immediately and after attachment: showing a dialog can reset its initial system-bar flags.
+            val applyChrome = Runnable {
+                val window = (view as? DialogWindowProvider)?.window
                     ?: (view.parent as? DialogWindowProvider)?.window
                 window?.let {
+                    it.setLayout(
+                        android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                        android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    )
                     it.setDimAmount(dimAmount)
                     it.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or
                         android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                         android.view.WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR)
-                    WindowCompat.setDecorFitsSystemWindows(it,false)
+                    WindowCompat.setDecorFitsSystemWindows(it, false)
                     it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
                         android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
-                    it.statusBarColor=chrome
-                    it.navigationBarColor=chrome
-                    WindowCompat.getInsetsController(it,it.decorView).apply {
-                        isAppearanceLightStatusBars=!dark
-                        isAppearanceLightNavigationBars=!dark
+                    it.statusBarColor = android.graphics.Color.TRANSPARENT
+                    it.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    WindowCompat.getInsetsController(it, it.decorView).apply {
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
                     }
                 }
             }
+            applyChrome.run()
             view.post(applyChrome)
             onDispose { view.removeCallbacks(applyChrome) }
         }
 
-        Box(Modifier.fillMaxSize().then(if (bottomInset > 0.dp) Modifier.statusBarsPadding() else Modifier).imePadding(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxSize().then(if (bottomInset > 0.dp) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = close))
             AnimatedVisibility(visible,
                 enter = slideInVertically(tween(520, easing = CubicBezierEasing(.2f, .85f, .2f, 1f))) { it / 3 } + fadeIn(tween(380)),
                 exit = slideOutVertically(tween(240, easing = panelEasing)) { it / 3 } + fadeOut(tween(220)),
-                modifier = Modifier.navigationBarsPadding().padding(horizontal = 14.dp).keyboardAwarePanelClearance(bottomInset)) {
+                modifier = Modifier.padding(horizontal = 17.dp).keyboardAwarePanelClearance(bottomInset)) {
                 val maxDialogHeight = if (bottomInset > 0.dp) {
                     minOf(560, (LocalConfiguration.current.screenHeightDp - 176).coerceAtLeast(220)).dp
                 } else {
                     minOf(620, (LocalConfiguration.current.screenHeightDp - 100).coerceAtLeast(240)).dp
                 }
                 Surface(Modifier.fillMaxWidth().heightIn(max = maxDialogHeight),
-                    shape = RoundedCornerShape(28.dp), color = ObsidianSurface, border = BorderStroke(1.dp, ObsidianBorder), shadowElevation = 12.dp) {
-                    Column(Modifier.padding(14.dp).then(if(scrollContent)Modifier.verticalScroll(rememberScrollState())else Modifier)) { content(close) }
+                    shape = RoundedCornerShape(23.dp), color = ObsidianSurface, border = BorderStroke(1.dp, ObsidianBorder), shadowElevation = 12.dp) {
+                    Column(Modifier.padding(14.dp).then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)) { content(close) }
                 }
             }
         }
@@ -2438,7 +2466,7 @@ private fun ColumnScope.OnCallCalloutsContent(
             }
 
             // 2. Accessible checkbox row for 0h callout without overtime
-            Column(
+            Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -2457,50 +2485,31 @@ private fun ColumnScope.OnCallCalloutsContent(
                         },
                     )
                     .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Checkbox(
-                        checked = noOvertime,
-                        onCheckedChange = null,
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = ObsidianPrimary,
-                            checkmarkColor = catalogInk(ObsidianPrimary),
-                            uncheckedColor = panelOncallInk.copy(alpha = 0.7f),
-                        ),
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            "Chiamata senza straordinario (0 h)",
-                            color = TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 17.sp,
-                        )
-                        Text(
-                            "Segna solo la chiamata, senza intervento orario",
-                            color = TextSecondary,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                        )
-                    }
-                }
-                AnimatedVisibility(
-                    visible = noOvertime,
-                    enter = fadeIn(tween(150)) + expandVertically(tween(180, easing = panelEasing)),
-                    exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
-                ) {
+                Checkbox(
+                    checked = noOvertime,
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = ObsidianPrimary,
+                        checkmarkColor = catalogInk(ObsidianPrimary),
+                        uncheckedColor = panelOncallInk.copy(alpha = 0.7f),
+                    ),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = "Verrà registrata 1 chiamata con 0 ore di straordinario",
-                        color = panelOncallInk,
+                        "Senza straordinario (0 h)",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 17.sp,
+                    )
+                    Text(
+                        "Registra solo la chiamata, senza ore extra",
+                        color = TextSecondary,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
                         lineHeight = 15.sp,
-                        modifier = Modifier.padding(start = 28.dp, end = 6.dp, bottom = 2.dp),
                     )
                 }
             }
@@ -2804,20 +2813,45 @@ internal fun NativeElementEraser(date: LocalDate, onClose: () -> Unit, onRemove:
 }
 
 @Composable
-internal fun NativeShiftChooser(onDismiss: () -> Unit, onChoose: (String) -> Unit, onNavigateToTurni: (Int) -> Unit = {}) {
-    NativeBottomDialog(onDismiss) { close ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Scegli turno", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            PanelIcon("x", "Chiudi selezione", close, width = 36.dp, height = 36.dp, glyphSize = 18.dp)
+private fun ColumnScope.SelectShiftContent(
+    date: LocalDate,
+    addSecondary: Boolean,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    onChoose: (String) -> Unit,
+    onNavigateToTurni: (Int) -> Unit = {},
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PanelIcon("arrow-left", "Torna al dettaglio giorno", onBack, width = 36.dp, height = 36.dp, glyphSize = 18.dp)
+        Column(Modifier.weight(1f)) {
+            Text(panelDate(date), color = TextSecondary, fontSize = 11.sp, lineHeight = 14.sp)
+            Text(
+                if (addSecondary) "Aggiungi turno" else "Cambia turno",
+                color = TextPrimary,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        val activeShifts = ShiftRepository.shiftDefinitions
-            .filter { it.workProfileId == ShiftRepository.activeWorkProfileId }
-            .sortedChronologically()
+        PanelIcon("x", "Chiudi selezione", onClose, width = 34.dp, height = 34.dp, glyphSize = 16.dp)
+    }
+    Spacer(Modifier.height(10.dp))
+    val activeShifts = ShiftRepository.shiftDefinitions
+        .filter { it.workProfileId == ShiftRepository.activeWorkProfileId }
+        .sortedChronologically()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
         if (activeShifts.isEmpty()) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(ObsidianSurfaceContainer)
                     .padding(16.dp),
@@ -2839,14 +2873,20 @@ internal fun NativeShiftChooser(onDismiss: () -> Unit, onChoose: (String) -> Uni
                     textAlign = TextAlign.Center,
                 )
                 PanelButton("Crea un turno", "circle-plus", primary = true, height = 40.dp) {
-                    close()
                     onNavigateToTurni(0)
                 }
             }
         } else {
             activeShifts.forEach { def ->
-                Row(Modifier.fillMaxWidth().padding(top = 7.dp).clip(RoundedCornerShape(14.dp)).background(ObsidianSurfaceContainer)
-                    .clickable { onChoose(def.id); close() }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ObsidianSurfaceContainer)
+                        .clickable { onChoose(def.id) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(Modifier.size(39.dp).clip(RoundedCornerShape(12.dp)).background(def.color), contentAlignment = Alignment.Center) {
                         Text(def.shortCode, color = catalogInk(def.color), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2)
                     }

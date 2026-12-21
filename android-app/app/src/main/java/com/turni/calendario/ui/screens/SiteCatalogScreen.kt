@@ -78,7 +78,10 @@ fun TurniModelsScreen(
                 id = UUID.randomUUID().toString(),
                 name = "",
                 shortCode = "TUR",
-                colorHex = catalogPastelColors[4],
+                colorHex = pickBestDefaultColor(
+                    ShiftRepository.shiftDefinitions.map { it.colorHex },
+                    dark = TurniThemeState.dark,
+                ),
                 workProfileId = activeProfileId,
             )
         }
@@ -290,7 +293,10 @@ fun TurniModelsScreen(
                                 work = WorkProfile(
                                     id = UUID.randomUUID().toString(),
                                     name = "",
-                                    colorHex = catalogPastelColors[2],
+                                    colorHex = pickBestDefaultColor(
+                                        ShiftRepository.workProfiles.map { it.colorHex },
+                                        dark = TurniThemeState.dark,
+                                    ),
                                     isDefault = false,
                                     weeklyHours = 0,
                                     minRestHoursBetweenShifts = 0,
@@ -329,6 +335,9 @@ fun TurniModelsScreen(
                     shift = null
                     feedback = ActionFeedback("Turno eliminato", true)
                 },
+                existingColors = ShiftRepository.shiftDefinitions
+                    .filter { it.id != draft.id }
+                    .map { it.colorHex },
             )
         }
         cycle?.let { draft ->
@@ -364,6 +373,9 @@ fun TurniModelsScreen(
                         feedback = ActionFeedback("Lavoro eliminato", true)
                     }
                 },
+                existingColors = ShiftRepository.workProfiles
+                    .filter { isNew || it.id != profile.id }
+                    .map { it.colorHex },
             )
         }
         if (creatingTag || editingTag != null) {

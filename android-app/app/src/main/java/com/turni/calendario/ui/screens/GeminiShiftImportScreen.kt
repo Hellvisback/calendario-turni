@@ -595,7 +595,15 @@ fun GeminiShiftImportScreen(onDismiss: () -> Unit, onNavigateToTurni: ((ShiftRot
                                         icon = "plus",
                                         onClick = {
                                             val id = "ai-draft-" + UUID.randomUUID()
-                                            val row = AiReviewShift("manual-$id", ShiftDefinition(id, "", "TUR", workProfileId = current.profileId), true, "")
+                                            val usedColors = current.shifts.map { it.definition.colorHex } +
+                                                ShiftRepository.shiftDefinitions.map { it.colorHex }
+                                            val defaultColor = pickBestDefaultColor(usedColors, dark = TurniThemeState.dark)
+                                            val row = AiReviewShift(
+                                                "manual-$id",
+                                                ShiftDefinition(id, "", "TUR", colorHex = defaultColor, workProfileId = current.profileId),
+                                                true,
+                                                "",
+                                            )
                                             draft = current.copy(shifts = current.shifts + row)
                                             confirmed = false
                                             editShift = id
@@ -959,6 +967,12 @@ fun GeminiShiftImportScreen(onDismiss: () -> Unit, onNavigateToTurni: ((ShiftRot
                 },
                 onDelete = { editShift = null },
                 allowWorkSelection = false,
+                existingColors = current.shifts
+                    .filter { it.definition.id != id }
+                    .map { it.definition.colorHex } +
+                    ShiftRepository.shiftDefinitions
+                        .filter { it.id != id }
+                        .map { it.colorHex },
             )
         }
     }

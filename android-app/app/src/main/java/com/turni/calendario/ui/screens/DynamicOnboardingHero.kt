@@ -2039,7 +2039,7 @@ private fun StageCalendarHeader(
                 )
                 Text(
                     text = yearLabel,
-                    color = BrandInk,
+                    color = TextSecondary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,

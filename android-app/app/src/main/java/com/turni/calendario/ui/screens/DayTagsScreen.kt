@@ -48,7 +48,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
-private val tagSwatches = listOf(0xFF94C4EFL, 0xFF83CDB7L, 0xFFF2C46DL, 0xFFEE9C9CL, 0xFFBAAEF6L, 0xFFB4D995L)
 private val tagIconLabels = listOf("Etichetta", "Formazione", "Salute", "Studio", "Sorriso", "Obiettivo")
 
 @Composable
@@ -501,15 +500,33 @@ internal fun DayTagEditor(
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val dark = TurniThemeState.dark
+    val existingTagColors = remember(original?.id, ShiftRepository.activeDayTags.size) {
+        ShiftRepository.activeDayTags
+            .filter { original == null || it.id != original.id }
+            .map { it.colorHex }
+    }
+    val suggestedColors = remember(existingTagColors, original?.colorHex, dark) {
+        suggestDistinctColors(
+            existingColors = existingTagColors,
+            count = 6,
+            currentColor = original?.colorHex,
+            dark = dark,
+        )
+    }
     var name by remember(original?.id) { mutableStateOf(original?.name ?: "") }
     var icon by remember(original?.id) { mutableStateOf(original?.iconKey ?: "tag") }
-    var color by remember(original?.id) { mutableStateOf(original?.colorHex ?: tagSwatches.first()) }
+    var color by remember(original?.id) {
+        mutableStateOf(
+            original?.colorHex ?: pickBestDefaultColor(existingTagColors, dark = dark),
+        )
+    }
+    var showColorPicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var savedTag by remember { mutableStateOf<DayTag?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var previewSelected by remember { mutableStateOf(true) }
 
-    val dark = TurniThemeState.dark
     val selectedTagStyle = remember(color, dark) {
         shiftColorStyle(Color(color), dark, ObsidianSurface)
     }
@@ -759,19 +776,29 @@ internal fun DayTagEditor(
 
             TagEditorSectionCard(inlineContent) {
                 SectionLabel("Colore")
+                if (existingTagColors.isNotEmpty()) {
+                    Text(
+                        text = "Consigliati in base ai colori già usati",
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = TextSecondary,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    tagSwatches.forEachIndexed { index, swatch ->
+                    suggestedColors.forEach { candidate ->
+                        val swatch = candidate.hex
                         val swatchColors = remember(swatch, dark) {
                             shiftColorStyle(Color(swatch), dark, ObsidianSurface)
                         }
                         val swatchBrush = remember(swatchColors.codeFill, swatchColors.codeInk) {
                             pastelSheenBrush(swatchColors.codeFill, swatchColors.codeInk)
                         }
-                        val selectedSwatch = color == swatch
+                        val selectedSwatch = shiftDisplayColor(Color(color), dark = dark) ==
+                            shiftDisplayColor(Color(swatch), dark = dark)
                         val swatchScale by animateFloatAsState(
                             targetValue = if (selectedSwatch) 1.08f else 1f,
                             animationSpec = spring(dampingRatio = 0.6f, stiffness = 440f),
@@ -780,7 +807,8 @@ internal fun DayTagEditor(
                         val swatchShape = RoundedCornerShape(13.dp)
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .weight(1f)
+                                .aspectRatio(1f)
                                 .graphicsLayer {
                                     scaleX = swatchScale
                                     scaleY = swatchScale
@@ -788,7 +816,7 @@ internal fun DayTagEditor(
                                 .clip(swatchShape)
                                 .background(swatchBrush)
                                 .semantics {
-                                    contentDescription = "Colore ${index + 1}"
+                                    contentDescription = candidate.name
                                     selected = selectedSwatch
                                     role = Role.RadioButton
                                 }
@@ -809,12 +837,45 @@ internal fun DayTagEditor(
                                 SiteIcon(
                                     name = "check",
                                     contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                     tint = swatchColors.codeInk,
                                 )
                             }
                         }
                     }
+                    val pipColor = shiftDisplayColor(Color(color), dark = dark)
+                    val pipInk = catalogInk(pipColor)
+                    val pipShape = RoundedCornerShape(13.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(pipShape)
+                            .background(pastelSheenBrush(pipColor, pipInk))
+                            .semantics {
+                                contentDescription = "Scegli colore personalizzato"
+                                role = Role.Button
+                            }
+                            .bouncyClickable { showColorPicker = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SiteIcon(
+                            name = "pipette",
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = pipInk,
+                        )
+                    }
+                }
+            }
+            if (showColorPicker) {
+                CustomColorPickerDialog(
+                    initialColorHex = color,
+                    onDismiss = { showColorPicker = false },
+                    existingColors = existingTagColors,
+                ) { picked ->
+                    color = picked
+                    showColorPicker = false
                 }
             }
 

@@ -268,7 +268,7 @@ fun ReportScreen(
         AnimatedVisibility(mode!=ReportPeriodMode.PERSONALIZZATO) {
             Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=8.dp).height(50.dp),verticalAlignment=Alignment.CenterVertically) {
                 ReportIconButton("chevron-left","Periodo precedente") { if(mode==ReportPeriodMode.ANNO)year-- else month=month.minusMonths(1) }
-                Crossfade(if(mode==ReportPeriodMode.ANNO) "$year" else month.month.getDisplayName(TextStyle.FULL,Locale.ITALIAN),Modifier.weight(1f),tween(420)) { title ->
+                Crossfade(if(mode==ReportPeriodMode.ANNO) "$year" else month.month.getDisplayName(TextStyle.FULL,Locale.ITALIAN).replaceFirstChar { it.titlecase(Locale.ITALIAN) },Modifier.weight(1f),tween(420)) { title ->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
                         Text(title,fontSize=18.sp,fontWeight=FontWeight.Bold,color=reportInk)
                         if(mode==ReportPeriodMode.MESE)Text("${month.year}",Modifier.padding(start=8.dp),fontSize=11.sp,color=reportMuted)

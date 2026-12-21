@@ -30,6 +30,7 @@ object ShiftAlarmScheduler {
     private const val TAG = "ShiftAlarmScheduler"
     private const val ALARM_REQUEST_CODE = 4040
     private const val TEST_REQUEST_CODE = 4042
+    private const val SNOOZE_REQUEST_CODE = 4043
 
     /**
      * Risolve l'orario effettivo di sveglia per una specifica regola
@@ -332,6 +333,52 @@ object ShiftAlarmScheduler {
         (context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.cancel(operation)
         operation.cancel()
         context.stopService(Intent(context, ShiftAlarmService::class.java))
+    }
+
+    /** Schedules a one-shot exact snooze alarm using AlarmManager.setAlarmClock(). */
+    fun scheduleSnoozeAlarm(
+        context: Context,
+        shiftName: String,
+        message: String,
+        minutes: Int = 5,
+        isTest: Boolean = false,
+        alarmId: String = "",
+    ): Boolean {
+        ShiftAlarmService.ensureChannel(context)
+        if (!canScheduleExactAlarms(context) || !hasNotificationPermission(context)) return false
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val safeMinutes = minutes.coerceIn(1, 60)
+        val triggerAtMillis = System.currentTimeMillis() + safeMinutes * 60_000L
+        val intent = Intent(context, ShiftAlarmReceiver::class.java).apply {
+            action = ShiftAlarmReceiver.ACTION_TRIGGER_SHIFT_ALARM
+            putExtra("shift_name", shiftName)
+            putExtra("message", message)
+            putExtra("is_snooze", true)
+            putExtra("is_test", isTest)
+            if (alarmId.isNotBlank()) putExtra("alarm_id", alarmId)
+        }
+        val operation = PendingIntent.getBroadcast(
+            context,
+            SNOOZE_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val show = PendingIntent.getActivity(
+            context,
+            SNOOZE_REQUEST_CODE,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return try {
+            manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, show), operation)
+            Log.d(TAG, "Snooze alarm scheduled in $safeMinutes min for $shiftName")
+            true
+        } catch (error: RuntimeException) {
+            Log.e(TAG, "Snooze alarm registration failed", error)
+            false
+        }
     }
 
     /** Resolve DST gaps/overlaps using the user's current time zone at scheduling. */
