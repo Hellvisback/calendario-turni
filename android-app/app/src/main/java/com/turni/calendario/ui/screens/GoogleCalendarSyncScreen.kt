@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.turni.calendario.model.OnCallCallout
 import com.turni.calendario.model.ShiftCategory
 import com.turni.calendario.repository.ShiftRepository
 import com.turni.calendario.sync.CalendarCooldownPolicy
@@ -92,6 +93,7 @@ fun GoogleCalendarSyncScreen(onDismiss: () -> Unit) {
     var reminderEnabled by remember { mutableStateOf(true) }
     var reminderMinutes by remember { mutableStateOf(60) }
     var includeRest by remember { mutableStateOf(false) }
+    var includeOnCall by remember { mutableStateOf(true) }
     val start = if (range == 2) today.withDayOfYear(1) else today.withDayOfMonth(1)
     val end = when (range) { 1 -> start.plusMonths(3).minusDays(1); 2 -> start.plusYears(1).minusDays(1); else -> start.plusMonths(1).minusDays(1) }
     val formatter = remember { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ITALIAN) }
@@ -146,12 +148,25 @@ fun GoogleCalendarSyncScreen(onDismiss: () -> Unit) {
                 val modelIds = models.map { it.id }.toSet()
                 val shifts = ShiftRepository.calendarShifts.entries.filter { it.key >= start && it.key <= end }
                     .flatMap { entry -> entry.value.toList().filter { it.shiftDefId in modelIds }.map { entry.key to it } }
+                val onCallDays: Map<LocalDate, List<OnCallCallout>> = if (includeOnCall) {
+                    buildMap {
+                        var cursor = start
+                        while (!cursor.isAfter(end)) {
+                            if (ShiftRepository.isOnCall(cursor, workId)) {
+                                put(cursor, ShiftRepository.getOnCallCallouts(cursor, workId).toList())
+                            }
+                            cursor = cursor.plusDays(1)
+                        }
+                    }
+                } else {
+                    emptyMap()
+                }
                 val syncStart = start; val syncEnd = end; val hours = exactHours; val rest = includeRest
                 val reminder = if (reminderEnabled) reminderMinutes else null
                 apiBusy = true; operation = "Sincronizzazione in corso…"
                 scope.launch {
                     try {
-                        val count = withContext(Dispatchers.IO) { GoogleCalendarRemote.sync(token, selected.id, shifts, models, syncStart, syncEnd, hours, reminder, rest, workId) }
+                        val count = withContext(Dispatchers.IO) { GoogleCalendarRemote.sync(token, selected.id, shifts, models, syncStart, syncEnd, hours, reminder, rest, workId, onCallDays = onCallDays) }
                         feedback = ActionFeedback(if (count == 1) "Un turno sincronizzato su Google Calendar" else "$count turni sincronizzati su Google Calendar")
                     } catch (error: CancellationException) { throw error
                     } catch (error: Exception) { feedback = ActionFeedback(error.message ?: "Sincronizzazione Google Calendar non riuscita.", true)
@@ -355,6 +370,13 @@ fun GoogleCalendarSyncScreen(onDismiss: () -> Unit) {
                         value = includeRest,
                         enabled = !busy,
                         onChange = { includeRest = it },
+                    )
+                    CalendarOptionSwitch(
+                        title = "Includi reperibilità",
+                        subtitle = "Giorni reperibili come eventi tutto il giorno",
+                        value = includeOnCall,
+                        enabled = !busy,
+                        onChange = { includeOnCall = it },
                     )
                     CalendarOptionSwitch(
                         title = "Promemoria",

@@ -190,7 +190,8 @@ data class DayExtraInfo(
     val notes: String = "",
     val actualEndTime: String? = null,
     val tagIds: List<String> = emptyList(),
-    val onCallCallouts: List<OnCallCallout> = emptyList()
+    val onCallCallouts: List<OnCallCallout> = emptyList(),
+    val availabilityCallouts: List<OnCallCallout> = emptyList()
 )
 
 /**

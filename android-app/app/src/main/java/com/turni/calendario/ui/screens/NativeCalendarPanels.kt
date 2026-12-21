@@ -613,7 +613,11 @@ private sealed interface DayCardPage {
     data class SelectShift(val addSecondary: Boolean) : DayCardPage
     data class ShiftDetails(val shiftId: String) : DayCardPage
     data object Annotations : DayCardPage
-    data class OnCallCallouts(val editingCalloutId: String? = null, val startInNewForm: Boolean = false) : DayCardPage
+    data class OnCallCallouts(
+        val editingCalloutId: String? = null,
+        val startInNewForm: Boolean = false,
+        val isAvailability: Boolean = false,
+    ) : DayCardPage
 }
 
 @Composable
@@ -636,6 +640,7 @@ internal fun NativeDayCard(
     val extraInfo = ShiftRepository.getDayExtraInfo(date)
     val note = extraInfo.notes
     val callouts = extraInfo.onCallCallouts
+    val availabilityCallouts = extraInfo.availabilityCallouts
     val dayTags = ShiftRepository.dayTags.filter { it.id in extraInfo.tagIds }
     val maxPanelHeight = (LocalConfiguration.current.screenHeightDp - 176).coerceAtLeast(220).dp
     val subPanel = page !is DayCardPage.Overview
@@ -707,11 +712,13 @@ internal fun NativeDayCard(
                         }
                     }
                     is DayCardPage.OnCallCallouts -> {
+                        val activeCallouts = if (currentPage.isAvailability) availabilityCallouts else callouts
                         OnCallCalloutsContent(
                             date = date,
-                            callouts = callouts,
+                            callouts = activeCallouts,
                             initialEditingCalloutId = currentPage.editingCalloutId,
                             initialStartInNewForm = currentPage.startInNewForm,
+                            isAvailability = currentPage.isAvailability,
                             maxHeight = maxPanelHeight - 20.dp,
                             onBack = { page = DayCardPage.Overview },
                             onClose = onClose,
@@ -800,6 +807,7 @@ internal fun NativeDayCard(
                                             Modifier
                                                 .fillMaxWidth()
                                                 .padding(top = 2.dp, bottom = 6.dp)
+                                                .animateContentSize(tween(240, easing = panelEasing))
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(panelOncallSurface)
                                                 .border(1.dp, panelOncallInk.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
@@ -884,21 +892,155 @@ internal fun NativeDayCard(
                                                     }
                                                 }
                                                 callouts.forEachIndexed { idx, callout ->
+                                                    key(callout.id) {
+                                                        Column(
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(ObsidianSurface)
+                                                                .clickable {
+                                                                    page = DayCardPage.OnCallCallouts(editingCalloutId = callout.id)
+                                                                }
+                                                                .padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                        ) {
+                                                            Row(
+                                                                Modifier.fillMaxWidth(),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            ) {
+                                                                val calloutTitle = when {
+                                                                    callout.startTime != null && callout.endTime != null ->
+                                                                        "Intervento ${callout.startTime} – ${callout.endTime}"
+                                                                    callout.callTime != null ->
+                                                                        "Chiamata ${callout.callTime}"
+                                                                    else -> "Chiamata #${idx + 1}"
+                                                                }
+                                                                Text(
+                                                                    calloutTitle,
+                                                                    color = TextPrimary,
+                                                                    fontSize = 12.sp,
+                                                                    lineHeight = 16.sp,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f),
+                                                                )
+                                                                if (callout.overtimeHours > 0f) {
+                                                                    DetailPill(
+                                                                        "+${formatOvertime(callout.overtimeHours)}",
+                                                                        panelOvertimeInk,
+                                                                        panelOvertimeSurface,
+                                                                    )
+                                                                } else {
+                                                                    DetailPill(
+                                                                        "0 h · Senza straord.",
+                                                                        TextSecondary,
+                                                                        ObsidianSurfaceContainer,
+                                                                    )
+                                                                }
+                                                                PanelIcon(
+                                                                    name = "trash",
+                                                                    label = "Elimina chiamata",
+                                                                    onClick = {
+                                                                        ShiftRepository.removeOnCallCallout(date, callout.id)
+                                                                        onFeedback(ActionFeedback("Chiamata eliminata", true))
+                                                                    },
+                                                                    width = 32.dp,
+                                                                    height = 32.dp,
+                                                                    glyphSize = 15.dp,
+                                                                    tint = panelDanger,
+                                                                    background = ObsidianSurfaceContainer,
+                                                                )
+                                                            }
+                                                            if (callout.notes.isNotBlank()) {
+                                                                Text(
+                                                                    callout.notes,
+                                                                    color = TextSecondary,
+                                                                    fontSize = 11.sp,
+                                                                    lineHeight = 14.sp,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    AnimatedVisibility(
+                                        visible = availabilityCallouts.isNotEmpty(),
+                                        enter = fadeIn(tween(200)) + expandVertically(tween(240, easing = panelEasing)),
+                                        exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+                                    ) {
+                                        val availTone = currentTurniPalette.success
+                                        val availSurface = Color(availTone.fill)
+                                        val availInk = Color(availTone.ink)
+                                        val availEdge = Color(availTone.edge)
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 2.dp, bottom = 6.dp)
+                                                .animateContentSize(tween(240, easing = panelEasing))
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(availSurface)
+                                                .border(1.dp, availEdge.copy(alpha = 0.40f), RoundedCornerShape(14.dp))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            ) {
+                                                SiteIcon("phone-call", null, Modifier.size(15.dp), tint = availInk)
+                                                Text(
+                                                    "Disponibilità · ${availabilityCallouts.size} ${if (availabilityCallouts.size == 1) "chiamata" else "chiamate"}",
+                                                    color = TextPrimary,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Box(
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(ObsidianSurface)
+                                                        .bouncyClickable {
+                                                            page = DayCardPage.OnCallCallouts(startInNewForm = true, isAvailability = true)
+                                                        }
+                                                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                                                ) {
+                                                    Text(
+                                                        "+ Aggiungi",
+                                                        color = availInk,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                            availabilityCallouts.forEachIndexed { idx, callout ->
+                                                key(callout.id) {
                                                     Column(
                                                         Modifier
                                                             .fillMaxWidth()
                                                             .clip(RoundedCornerShape(10.dp))
                                                             .background(ObsidianSurface)
                                                             .clickable {
-                                                                page = DayCardPage.OnCallCallouts(editingCalloutId = callout.id)
+                                                                page = DayCardPage.OnCallCallouts(editingCalloutId = callout.id, isAvailability = true)
                                                             }
-                                                            .padding(8.dp),
+                                                            .padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
                                                         verticalArrangement = Arrangement.spacedBy(3.dp),
                                                     ) {
                                                         Row(
                                                             Modifier.fillMaxWidth(),
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                         ) {
                                                             val calloutTitle = when {
                                                                 callout.startTime != null && callout.endTime != null ->
@@ -931,6 +1073,19 @@ internal fun NativeDayCard(
                                                                     ObsidianSurfaceContainer,
                                                                 )
                                                             }
+                                                            PanelIcon(
+                                                                name = "trash",
+                                                                label = "Elimina chiamata disponibilità",
+                                                                onClick = {
+                                                                    ShiftRepository.removeAvailabilityCallout(date, callout.id)
+                                                                    onFeedback(ActionFeedback("Chiamata disponibilità eliminata", true))
+                                                                },
+                                                                width = 32.dp,
+                                                                height = 32.dp,
+                                                                glyphSize = 15.dp,
+                                                                tint = panelDanger,
+                                                                background = ObsidianSurfaceContainer,
+                                                            )
                                                         }
                                                         if (callout.notes.isNotBlank()) {
                                                             Text(
@@ -963,6 +1118,15 @@ internal fun NativeDayCard(
                             }, width = 44.dp, height = 36.dp, glyphSize = 18.dp,
                                 tint = if (oncall) panelOncallInk else TextPrimary,
                                 background = if (oncall) panelOncallSurface else ObsidianSurfaceContainer)
+                            val hasAvailability = availabilityCallouts.isNotEmpty()
+                            val availTone = currentTurniPalette.success
+                            PanelIcon("phone-call", "Chiamata in disponibilità", {
+                                page = DayCardPage.OnCallCallouts(startInNewForm = true, isAvailability = true)
+                            }, width = 44.dp, height = 36.dp, glyphSize = 18.dp,
+                                tint = if (hasAvailability) Color(availTone.ink) else TextPrimary,
+                                background = if (hasAvailability) Color(availTone.fill) else ObsidianSurfaceContainer,
+                                activeDot = hasAvailability,
+                                dotTint = Color(availTone.ink))
                             PanelIcon("notebook", "Note ed etichette della giornata", { page = DayCardPage.Annotations }, width = 44.dp, height = 36.dp,
                                 glyphSize = 18.dp, tint = if (note.isNotBlank() || dayTags.isNotEmpty()) BrandInk else TextPrimary,
                                 background = ObsidianSurfaceContainer, activeDot = note.isNotBlank() || dayTags.isNotEmpty())
@@ -2084,6 +2248,7 @@ private fun ColumnScope.OnCallCalloutsContent(
     callouts: List<OnCallCallout>,
     initialEditingCalloutId: String?,
     initialStartInNewForm: Boolean,
+    isAvailability: Boolean = false,
     maxHeight: Dp,
     onBack: () -> Unit,
     onClose: () -> Unit,
@@ -2092,10 +2257,24 @@ private fun ColumnScope.OnCallCalloutsContent(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT) }
-    var editingId by remember(date, initialEditingCalloutId, initialStartInNewForm) {
+    val accentTone = if (isAvailability) currentTurniPalette.success else currentTurniPalette.onCall
+    val accentInk = if (isAvailability) Color(accentTone.ink) else panelOncallInk
+    val accentSurface = if (isAvailability) Color(accentTone.fill) else panelOncallSurface
+    val screenTitle = if (isAvailability) "Chiamate disponibilità" else "Chiamate reperibilità"
+    val saveFeedbackText = if (isAvailability) "Chiamata disponibilità salvata" else "Chiamata salvata"
+    val deleteFeedbackText = if (isAvailability) "Chiamata disponibilità eliminata" else "Chiamata eliminata"
+    val saveCallout: (OnCallCallout) -> Unit = { saved ->
+        if (isAvailability) ShiftRepository.saveAvailabilityCallout(date, saved)
+        else ShiftRepository.saveOnCallCallout(date, saved)
+    }
+    val removeCallout: (String) -> Unit = { id ->
+        if (isAvailability) ShiftRepository.removeAvailabilityCallout(date, id)
+        else ShiftRepository.removeOnCallCallout(date, id)
+    }
+    var editingId by remember(date, initialEditingCalloutId, initialStartInNewForm, isAvailability) {
         mutableStateOf(initialEditingCalloutId)
     }
-    var inNewForm by remember(date, initialEditingCalloutId, initialStartInNewForm) {
+    var inNewForm by remember(date, initialEditingCalloutId, initialStartInNewForm, isAvailability) {
         mutableStateOf(initialStartInNewForm)
     }
     var formSessionKey by remember { mutableStateOf(0) }
@@ -2119,8 +2298,11 @@ private fun ColumnScope.OnCallCalloutsContent(
     var notes by remember(editingId, inNewForm, formSessionKey) {
         mutableStateOf(existingCallout?.notes.orEmpty())
     }
-    var validationError by remember(editingId, inNewForm, formSessionKey) {
-        mutableStateOf<String?>(null)
+    var startFieldError by remember(editingId, inNewForm, formSessionKey) {
+        mutableStateOf(false)
+    }
+    var endFieldError by remember(editingId, inNewForm, formSessionKey) {
+        mutableStateOf(false)
     }
     var timePickerTarget by remember { mutableStateOf<String?>(null) }
 
@@ -2178,14 +2360,8 @@ private fun ColumnScope.OnCallCalloutsContent(
 
     val handleHeaderBack: () -> Unit = {
         focus.clearFocus(); keyboard?.hide()
-        if (isEditor && callouts.isNotEmpty()) {
-            editingId = null
-            inNewForm = false
-        } else {
-            onBack()
-        }
+        onBack()
     }
-    BackHandler(enabled = isEditor && callouts.isNotEmpty(), onBack = handleHeaderBack)
 
     val editorSubtitle = when {
         !isEditor -> null
@@ -2203,7 +2379,7 @@ private fun ColumnScope.OnCallCalloutsContent(
         PanelIcon("arrow-left", "Indietro", handleHeaderBack, width = 36.dp, height = 36.dp, glyphSize = 18.dp)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                SiteIcon("phone-call", null, Modifier.size(12.dp), panelOncallInk)
+                SiteIcon("phone-call", null, Modifier.size(12.dp), accentInk)
                 Text(
                     text = if (editorSubtitle != null) "${panelDate(date)} · $editorSubtitle" else panelDate(date),
                     color = TextSecondary,
@@ -2214,7 +2390,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                 )
             }
             Text(
-                "Chiamate reperibilità",
+                screenTitle,
                 color = TextPrimary,
                 fontSize = 17.sp,
                 lineHeight = 22.sp,
@@ -2272,7 +2448,8 @@ private fun ColumnScope.OnCallCalloutsContent(
                                     .clickable {
                                         startTime = TextFieldValue("")
                                         endTime = TextFieldValue("")
-                                        validationError = null
+                                        startFieldError = false
+                                        endFieldError = false
                                     }
                                     .padding(horizontal = 7.dp, vertical = 4.dp),
                             )
@@ -2293,7 +2470,11 @@ private fun ColumnScope.OnCallCalloutsContent(
                                     .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(ObsidianSurface)
-                                    .border(1.dp, ObsidianBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                    .border(
+                                        if (startFieldError) 1.5.dp else 1.dp,
+                                        if (startFieldError) panelDanger.copy(alpha = 0.85f) else ObsidianBorder.copy(alpha = 0.7f),
+                                        RoundedCornerShape(12.dp),
+                                    )
                                     .padding(start = 10.dp, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -2301,7 +2482,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                                     value = startTime,
                                     onValueChange = { next ->
                                         startTime = applySmartInput(startTime, next)
-                                        validationError = null
+                                        startFieldError = false
                                     },
                                     singleLine = true,
                                     textStyle = TextStyle(
@@ -2373,7 +2554,11 @@ private fun ColumnScope.OnCallCalloutsContent(
                                     .heightIn(min = 44.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(ObsidianSurface)
-                                    .border(1.dp, ObsidianBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                    .border(
+                                        if (endFieldError) 1.5.dp else 1.dp,
+                                        if (endFieldError) panelDanger.copy(alpha = 0.85f) else ObsidianBorder.copy(alpha = 0.7f),
+                                        RoundedCornerShape(12.dp),
+                                    )
                                     .padding(start = 10.dp, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -2381,7 +2566,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                                     value = endTime,
                                     onValueChange = { next ->
                                         endTime = applySmartInput(endTime, next)
-                                        validationError = null
+                                        endFieldError = false
                                     },
                                     singleLine = true,
                                     textStyle = TextStyle(
@@ -2472,7 +2657,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                             if (legacyCalloutHint != null) {
                                 Text(
                                     text = legacyCalloutHint,
-                                    color = panelOncallInk,
+                                    color = accentInk,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     lineHeight = 14.sp,
@@ -2488,10 +2673,10 @@ private fun ColumnScope.OnCallCalloutsContent(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (noOvertime) panelOncallSurface else ObsidianSurfaceContainer)
+                    .background(if (noOvertime) accentSurface else ObsidianSurfaceContainer)
                     .border(
                         1.dp,
-                        if (noOvertime) panelOncallInk.copy(alpha = 0.45f) else ObsidianBorder,
+                        if (noOvertime) accentInk.copy(alpha = 0.45f) else ObsidianBorder,
                         RoundedCornerShape(16.dp),
                     )
                     .toggleable(
@@ -2499,7 +2684,8 @@ private fun ColumnScope.OnCallCalloutsContent(
                         role = Role.Checkbox,
                         onValueChange = { nextNoOvertime ->
                             noOvertime = nextNoOvertime
-                            validationError = null
+                            startFieldError = false
+                            endFieldError = false
                         },
                     )
                     .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -2512,7 +2698,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                     colors = CheckboxDefaults.colors(
                         checkedColor = ObsidianPrimary,
                         checkmarkColor = catalogInk(ObsidianPrimary),
-                        uncheckedColor = panelOncallInk.copy(alpha = 0.7f),
+                        uncheckedColor = accentInk.copy(alpha = 0.7f),
                     ),
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -2568,21 +2754,6 @@ private fun ColumnScope.OnCallCalloutsContent(
                     },
                 )
             }
-
-            AnimatedVisibility(
-                visible = validationError != null,
-                enter = fadeIn(tween(150)) + expandVertically(tween(160)),
-                exit = fadeOut(tween(100)) + shrinkVertically(tween(120)),
-            ) {
-                Text(
-                    text = validationError.orEmpty(),
-                    color = panelDanger,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
         }
         Spacer(Modifier.height(10.dp))
         Row(
@@ -2593,11 +2764,11 @@ private fun ColumnScope.OnCallCalloutsContent(
             if (existingCallout != null) {
                 PanelIcon(
                     name = "trash",
-                    label = "Elimina chiamata",
+                    label = if (isAvailability) "Elimina chiamata disponibilità" else "Elimina chiamata",
                     onClick = {
                         focus.clearFocus(); keyboard?.hide()
-                        ShiftRepository.removeOnCallCallout(date, existingCallout.id)
-                        onFeedback(ActionFeedback("Chiamata eliminata", true))
+                        removeCallout(existingCallout.id)
+                        onFeedback(ActionFeedback(deleteFeedbackText, true))
                         onBack()
                     },
                     width = 44.dp,
@@ -2616,7 +2787,8 @@ private fun ColumnScope.OnCallCalloutsContent(
             ) {
                 val trimmedNote = notes.trim().take(300)
                 if (noOvertime) {
-                    validationError = null
+                    startFieldError = false
+                    endFieldError = false
                     focus.clearFocus(); keyboard?.hide()
                     val saved = OnCallCallout(
                         id = existingCallout?.id ?: java.util.UUID.randomUUID().toString(),
@@ -2626,8 +2798,8 @@ private fun ColumnScope.OnCallCalloutsContent(
                         overtimeHours = 0f,
                         notes = trimmedNote,
                     )
-                    ShiftRepository.saveOnCallCallout(date, saved)
-                    onFeedback(ActionFeedback("Chiamata salvata", false))
+                    saveCallout(saved)
+                    onFeedback(ActionFeedback(saveFeedbackText, false))
                     onBack()
                     return@PanelButton
                 }
@@ -2639,28 +2811,33 @@ private fun ColumnScope.OnCallCalloutsContent(
                     calculateCalloutDurationHours(formattedStart, formattedEnd)
                 } else null
                 if (rawStart.isEmpty() || rawEnd.isEmpty()) {
-                    validationError = "Inserisci inizio e fine oppure spunta «Senza straordinario»"
-                    onFeedback(ActionFeedback("Inserisci inizio e fine o spunta 0 h", true))
+                    startFieldError = rawStart.isEmpty()
+                    endFieldError = rawEnd.isEmpty()
+                    onFeedback(ActionFeedback("Inserisci inizio e fine o spunta 0 h", isError = true))
                     return@PanelButton
                 }
                 if (formattedStart == null || formattedEnd == null) {
-                    validationError = "Inserisci orari validi nel formato HH:mm"
-                    onFeedback(ActionFeedback("Formato orario non valido (HH:mm)", true))
+                    startFieldError = formattedStart == null
+                    endFieldError = formattedEnd == null
+                    onFeedback(ActionFeedback("Formato orario non valido (HH:mm)", isError = true))
                     return@PanelButton
                 }
                 if (formattedStart == formattedEnd) {
-                    validationError = "L'orario di fine deve essere diverso dall'inizio"
-                    onFeedback(ActionFeedback("Fine diversa dall'inizio", true))
+                    startFieldError = true
+                    endFieldError = true
+                    onFeedback(ActionFeedback("Fine diversa dall'inizio", isError = true))
                     return@PanelButton
                 }
                 if (calculated == null || calculated <= 0f) {
-                    validationError = "La durata deve essere tra 1 min e 16 ore"
-                    onFeedback(ActionFeedback("Durata tra 1 min e 16 ore", true))
+                    startFieldError = true
+                    endFieldError = true
+                    onFeedback(ActionFeedback("Durata tra 1 min e 16 ore", isError = true))
                     return@PanelButton
                 }
                 startTime = TextFieldValue(formattedStart, TextRange(formattedStart.length))
                 endTime = TextFieldValue(formattedEnd, TextRange(formattedEnd.length))
-                validationError = null
+                startFieldError = false
+                endFieldError = false
                 focus.clearFocus(); keyboard?.hide()
                 val saved = OnCallCallout(
                     id = existingCallout?.id ?: java.util.UUID.randomUUID().toString(),
@@ -2670,8 +2847,8 @@ private fun ColumnScope.OnCallCalloutsContent(
                     overtimeHours = calculated,
                     notes = trimmedNote,
                 )
-                ShiftRepository.saveOnCallCallout(date, saved)
-                onFeedback(ActionFeedback("Chiamata salvata", false))
+                saveCallout(saved)
+                onFeedback(ActionFeedback(saveFeedbackText, false))
                 onBack()
             }
         }
@@ -2689,11 +2866,12 @@ private fun ColumnScope.OnCallCalloutsContent(
                 onDismiss = { timePickerTarget = null },
                 onConfirm = { chosen ->
                     timePickerTarget = null
-                    validationError = null
                     if (target == "start") {
                         startTime = TextFieldValue(chosen, TextRange(chosen.length))
+                        startFieldError = false
                     } else {
                         endTime = TextFieldValue(chosen, TextRange(chosen.length))
+                        endFieldError = false
                     }
                 },
             )
@@ -2767,10 +2945,10 @@ private fun ColumnScope.OnCallCalloutsContent(
                         }
                         PanelIcon(
                             name = "trash",
-                            label = "Elimina chiamata",
+                            label = if (isAvailability) "Elimina chiamata disponibilità" else "Elimina chiamata",
                             onClick = {
-                                ShiftRepository.removeOnCallCallout(date, callout.id)
-                                onFeedback(ActionFeedback("Chiamata eliminata", true))
+                                removeCallout(callout.id)
+                                onFeedback(ActionFeedback(deleteFeedbackText, true))
                             },
                             width = 34.dp,
                             height = 34.dp,

@@ -64,48 +64,121 @@ object FirstRunStore {
         }
         prefs.edit().putString("state",if(required)"pending" else "complete").putInt("step",step).commit()
     }
-    fun resetToTutorial(context:Context) {
-        val dbFile=File(context.filesDir,"turnisync-database-v3.json")
-        dbFile.delete()
-        File(dbFile.path+".bak").delete()
-        val cleanSnapshot=DatabaseSnapshot(
-            definitions=emptyList(),
-            rotations=emptyList(),
-            shifts=emptyMap(),
-            extras=emptyMap(),
-            profiles=listOf(
+    fun wipeAllLocalData(context: Context, deleteLocalBackups: Boolean = true) {
+        // 1. Cancel any in-flight autosave and disable automatic Drive backup/jobs.
+        LocalDatabaseStore.bumpSaveGeneration()
+        runCatching { com.turni.calendario.sync.DriveAutomaticBackup.disable(context) }
+
+        // 2. Cancel scheduled and test alarms, and stop ringing alarm service.
+        runCatching { com.turni.calendario.alarm.ShiftAlarmScheduler.cancelScheduledAlarm(context) }
+        runCatching { com.turni.calendario.alarm.ShiftAlarmScheduler.cancelTestAlarm(context) }
+        runCatching { context.stopService(android.content.Intent(context, com.turni.calendario.alarm.ShiftAlarmService::class.java)) }
+
+        // 3. Delete drive-reviewed-* files in noBackupFilesDir.
+        runCatching {
+            context.noBackupFilesDir?.listFiles()
+                ?.filter { it.isFile && it.name.startsWith("drive-reviewed-") }
+                ?.forEach { it.delete() }
+        }
+
+        // 4. Delete database files, import recovery, CCNL PDFs, and clear cache.
+        val dbFile = File(context.filesDir, "turnisync-database-v3.json")
+        runCatching { dbFile.delete() }
+        runCatching { File(dbFile.path + ".bak").delete() }
+        runCatching { File(context.filesDir, "import_recovery").deleteRecursively() }
+        runCatching {
+            context.filesDir.listFiles()
+                ?.filter { it.isFile && it.name.startsWith("ccnl_") && it.name.endsWith(".pdf", ignoreCase = true) }
+                ?.forEach { it.delete() }
+        }
+        runCatching {
+            context.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+        }
+
+        // 5. Optionally delete local backups archive.
+        if (deleteLocalBackups) {
+            runCatching { File(context.filesDir, "cloud_backups").deleteRecursively() }
+        }
+
+        // 6. Clear all 8 SharedPreferences, in-memory secure cache, and Google account session.
+        runCatching { com.turni.calendario.data.SecurePreferencesManager.clear(context) }
+        runCatching { com.turni.calendario.ui.screens.GoogleAccountSession.clear(context) }
+        listOf(
+            "turnisync_google_identity_v1",
+            "turnisync_drive_automatic_v1",
+            "calediario_secure_settings",
+            "turnisync_theme",
+            "calendar_operations_v1",
+            "turnisync_alarm_delivery",
+            "widget_state"
+        ).forEach { prefName ->
+            runCatching {
+                context.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit().clear().commit()
+            }
+        }
+        runCatching { com.turni.calendario.ui.screens.GoogleAccountSession.initialize(context) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("state", "pending")
+            .putInt("step", 0)
+            .remove("style")
+            .commit()
+
+        // 7. Reset in-memory state cleanly.
+        val cleanSnapshot = DatabaseSnapshot(
+            definitions = emptyList(),
+            rotations = emptyList(),
+            shifts = emptyMap(),
+            extras = emptyMap(),
+            profiles = listOf(
                 WorkProfile(
-                    id="principale",
-                    name="Il mio lavoro",
-                    ccnlCode="CCNL_PERSONALIZZATO",
-                    ccnlName="Personalizzato",
-                    weeklyHours=0,
-                    minRestHoursBetweenShifts=0,
-                    maxConsecutiveWorkDays=0
+                    id = "principale",
+                    name = "Il mio lavoro",
+                    ccnlCode = "CCNL_PERSONALIZZATO",
+                    ccnlName = "Personalizzato",
+                    weeklyHours = 0,
+                    minRestHoursBetweenShifts = 0,
+                    maxConsecutiveWorkDays = 0
                 )
             ),
-            activeWorkProfileId="principale",
-            activeRotationId="",
-            defaultRotationId="",
-            preferences=AppPreferences(autoBackupDaily=false),
-            onCall=ReperibilitaConfig(mode=ReperibilitaMode.MANUALE,shiftSpecificIds=emptyList()),
-            alarms=SmartAlarmsConfig(isGlobalEnabled=false,rules=emptyList()),
-            holidayIds=HolidaysCatalog.allHolidays.filter{it.isDefaultEnabled}.map{it.id}.toSet(),
-            statisticsRules=emptyList(),
-            dayTags=emptyList()
+            activeWorkProfileId = "principale",
+            activeRotationId = "",
+            defaultRotationId = "",
+            preferences = AppPreferences(autoBackupDaily = false),
+            onCall = ReperibilitaConfig(mode = ReperibilitaMode.MANUALE, shiftSpecificIds = emptyList()),
+            alarms = SmartAlarmsConfig(isGlobalEnabled = false, rules = emptyList()),
+            holidayIds = HolidaysCatalog.allHolidays.filter { it.isDefaultEnabled }.map { it.id }.toSet(),
+            statisticsRules = emptyList(),
+            dayTags = emptyList()
         )
-        LocalDatabaseStore.allowPersistenceAfterRestore()
-        com.turni.calendario.sync.DatabaseRestore.apply(cleanSnapshot)
-        runCatching {
-            val json=com.turni.calendario.sync.GoogleDriveBackupHelper.exportDatabaseToJson(cleanSnapshot)
-            dbFile.writeText(json,Charsets.UTF_8)
+        if (deleteLocalBackups) {
+            LocalDatabaseStore.allowPersistenceAfterRestore()
+            com.turni.calendario.sync.DatabaseRestore.apply(cleanSnapshot)
+            runCatching {
+                val atomic = android.util.AtomicFile(dbFile)
+                val json = com.turni.calendario.sync.GoogleDriveBackupHelper.exportDatabaseToJson(cleanSnapshot)
+                var stream: java.io.FileOutputStream? = null
+                try {
+                    stream = atomic.startWrite()
+                    stream.write(json.toByteArray(Charsets.UTF_8))
+                    atomic.finishWrite(stream)
+                    stream = null
+                } catch (error: Exception) {
+                    if (stream != null) atomic.failWrite(stream)
+                    throw error
+                }
+            }
+        } else {
+            LocalDatabaseStore.blockPersistenceForPendingRestore()
+            com.turni.calendario.sync.DatabaseRestore.apply(cleanSnapshot)
         }
-        step=0
-        required=true
-        context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit()
-            .putString("state","pending")
-            .putInt("step",0)
-            .commit()
+        runCatching { com.turni.calendario.ui.theme.TurniThemeState.setMode(context, com.turni.calendario.ui.theme.ThemeMode.AUTOMATIC) }
+        step = 0
+        required = true
+        runCatching { com.turni.calendario.widget.WidgetUpdateManager.updateAllWidgets(context) }
+    }
+
+    fun resetToTutorial(context: Context) {
+        wipeAllLocalData(context, deleteLocalBackups = true)
     }
     fun goTo(context:Context,value:Int) {
         step=normalizeFirstRunStep(value)

@@ -1080,11 +1080,13 @@ object ShiftRepository {
 
     fun clearAllShifts() {
         saveSnapshot()
-        val annotations = dayExtraInfo.filterValues { it.notes.isNotBlank() || it.tagIds.isNotEmpty() }
-            .mapValues { (date, extra) -> DayExtraInfo(date, notes=extra.notes, tagIds=extra.tagIds) }
         calendarShifts.clear()
-        dayExtraInfo.clear()
-        dayExtraInfo.putAll(annotations)
+        dayExtraInfoByProfile.values.forEach { profileMap ->
+            val annotations = profileMap.filterValues { it.notes.isNotBlank() || it.tagIds.isNotEmpty() }
+                .mapValues { (date, extra) -> DayExtraInfo(date, notes = extra.notes, tagIds = extra.tagIds) }
+            profileMap.clear()
+            profileMap.putAll(annotations)
+        }
         notifyDataChanged()
     }
 
@@ -1477,6 +1479,42 @@ object ShiftRepository {
         notifyDataChanged()
     }
 
+    fun getAvailabilityCallouts(date: LocalDate, profileId: String = activeWorkProfileId): List<OnCallCallout> =
+        dayExtraInfoReadOnly(profileId)[date]?.availabilityCallouts ?: emptyList()
+
+    fun saveAvailabilityCallout(date: LocalDate, callout: OnCallCallout, profileId: String = activeWorkProfileId) {
+        val sanitized = callout.copy(
+            id = callout.id.trim().ifBlank { UUID.randomUUID().toString() },
+            callTime = callout.callTime?.trim()?.ifBlank { null },
+            startTime = callout.startTime?.trim()?.ifBlank { null },
+            endTime = callout.endTime?.trim()?.ifBlank { null },
+            overtimeHours = if (callout.overtimeHours.isFinite()) callout.overtimeHours.coerceIn(0f, 24f) else 0f,
+            notes = callout.notes.trim().take(300)
+        )
+        saveSnapshot()
+        val current = getDayExtraInfo(date, profileId)
+        val existingIdx = current.availabilityCallouts.indexOfFirst { it.id == sanitized.id }
+        val updatedCallouts = if (existingIdx >= 0) {
+            current.availabilityCallouts.toMutableList().apply { set(existingIdx, sanitized) }
+        } else {
+            current.availabilityCallouts + sanitized
+        }
+        dayExtraInfoMapFor(profileId)[date] = current.copy(
+            availabilityCallouts = updatedCallouts
+        )
+        notifyDataChanged()
+    }
+
+    fun removeAvailabilityCallout(date: LocalDate, calloutId: String, profileId: String = activeWorkProfileId) {
+        val current = getDayExtraInfo(date, profileId)
+        if (current.availabilityCallouts.none { it.id == calloutId }) return
+        saveSnapshot()
+        dayExtraInfoMapFor(profileId)[date] = current.copy(
+            availabilityCallouts = current.availabilityCallouts.filterNot { it.id == calloutId }
+        )
+        notifyDataChanged()
+    }
+
     // Gestione Reperibilità Software Intelligente
     fun isDateInAnnualRange(date: LocalDate, startM: Int, startD: Int, endM: Int, endD: Int): Boolean {
         val md = date.monthValue * 100 + date.dayOfMonth
@@ -1501,14 +1539,14 @@ object ShiftRepository {
                 date in config.manualDates
             }
             ReperibilitaMode.TURNO_SPECIFICO -> {
-                val shifts = getShiftsForDate(date, profileId)
+                val shifts = getShiftsForDate(date)
                 shifts.any { it.shiftDefId in config.shiftSpecificIds }
             }
             ReperibilitaMode.ALTERNATA_STAGIONALE -> {
                 val s = config.seasonal
                 val isWinter = isDateInAnnualRange(date, s.winterStartMonth, s.winterStartDay, s.winterEndMonth, s.winterEndDay)
                 if (isWinter) {
-                    val shifts = getShiftsForDate(date, profileId)
+                    val shifts = getShiftsForDate(date)
                     shifts.any { it.shiftDefId in s.winterShiftIds }
                 } else {
                     // Estate: ciclo settimanale da data di riferimento (es. 1 settimana ogni 3)
@@ -1567,6 +1605,8 @@ object ShiftRepository {
         var reperibilitaCount = 0
         var onCallCalloutsSum = 0
         var onCallOvertimeSum = 0f
+        var availabilityCalloutsSum = 0
+        var availabilityOvertimeSum = 0f
         val counts = mutableMapOf<String, Int>()
 
         val statisticsModels=shiftDefinitions.associateBy { it.id }
@@ -1589,7 +1629,17 @@ object ShiftRepository {
                 (if (it.overtimeHours.isFinite()) it.overtimeHours.coerceAtLeast(0f) else 0f).toDouble()
             }.toFloat()
             onCallOvertimeSum += dayCalloutOvertime
-            val totalDayOvertime = overtime + dayCalloutOvertime
+            val dayAvailabilityCallouts = if (dayExtraInfoByProfile.isNotEmpty()) {
+                dayExtraInfoByProfile.values.flatMap { it[curr]?.availabilityCallouts.orEmpty() }
+            } else {
+                dayExtraInfoReadOnly()[curr]?.availabilityCallouts.orEmpty()
+            }
+            availabilityCalloutsSum += dayAvailabilityCallouts.size
+            val dayAvailabilityOvertime = dayAvailabilityCallouts.sumOf {
+                (if (it.overtimeHours.isFinite()) it.overtimeHours.coerceAtLeast(0f) else 0f).toDouble()
+            }.toFloat()
+            availabilityOvertimeSum += dayAvailabilityOvertime
+            val totalDayOvertime = overtime + dayCalloutOvertime + dayAvailabilityOvertime
             totalOvertimeSum += totalDayOvertime
             val shiftTrasferte = dayShifts.count { it.isTrasferta }
             if (shiftTrasferte > 0) {
@@ -1651,7 +1701,9 @@ object ShiftRepository {
             shiftCounts = counts,
             totalPermissionHours = totalPermissionSum,
             countOnCallCallouts = onCallCalloutsSum,
-            onCallOvertimeHours = onCallOvertimeSum
+            onCallOvertimeHours = onCallOvertimeSum,
+            countAvailabilityCallouts = availabilityCalloutsSum,
+            availabilityOvertimeHours = availabilityOvertimeSum
         )
     }
 
@@ -1673,6 +1725,8 @@ data class ComprehensiveReportStats(
     val shiftCounts: Map<String, Int>,
     val totalPermissionHours: Float = 0f,
     val countOnCallCallouts: Int = 0,
-    val onCallOvertimeHours: Float = 0f
+    val onCallOvertimeHours: Float = 0f,
+    val countAvailabilityCallouts: Int = 0,
+    val availabilityOvertimeHours: Float = 0f
 )
 

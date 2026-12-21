@@ -121,6 +121,19 @@ object GoogleDriveBackupHelper {
         }
         root.put("calendarShifts", shiftsArray)
 
+        fun serializeCallouts(callouts: List<OnCallCallout>): JSONArray = JSONArray().apply {
+            callouts.forEach { callout ->
+                put(JSONObject().apply {
+                    put("id", callout.id)
+                    put("callTime", callout.callTime ?: "")
+                    put("startTime", callout.startTime ?: "")
+                    put("endTime", callout.endTime ?: "")
+                    put("overtimeHours", callout.overtimeHours.toDouble())
+                    put("notes", callout.notes)
+                })
+            }
+        }
+
         fun serializeExtra(date: LocalDate, extra: DayExtraInfo): JSONObject = JSONObject().apply {
             put("date", date.toString())
             put("overtimeHours", extra.overtimeHours.toDouble())
@@ -131,18 +144,8 @@ object GoogleDriveBackupHelper {
             put("tagIds", JSONArray(extra.tagIds))
             put("actualEndTime", extra.actualEndTime ?: "")
             put("isOnCallManual", extra.isOnCallManual ?: JSONObject.NULL)
-            put("onCallCallouts", JSONArray().apply {
-                extra.onCallCallouts.forEach { callout ->
-                    put(JSONObject().apply {
-                        put("id", callout.id)
-                        put("callTime", callout.callTime ?: "")
-                        put("startTime", callout.startTime ?: "")
-                        put("endTime", callout.endTime ?: "")
-                        put("overtimeHours", callout.overtimeHours.toDouble())
-                        put("notes", callout.notes)
-                    })
-                }
-            })
+            put("onCallCallouts", serializeCallouts(extra.onCallCallouts))
+            put("availabilityCallouts", serializeCallouts(extra.availabilityCallouts))
         }
 
         // 4. Extra Info per Giorno (straordinari, trasferte, note)
@@ -279,10 +282,19 @@ object GoogleDriveBackupHelper {
         }
     }
 
-    fun hasLocalBackup(context: Context): Boolean {
-        val file = File(File(context.filesDir, "cloud_backups"), "turni_cloud_backup_latest.json")
-        return file.exists() && file.length() > 0
+    fun findLatestLocalBackupFile(context: Context): File? {
+        val dir = File(context.filesDir, "cloud_backups")
+        val latest = File(dir, "turni_cloud_backup_latest.json")
+        if (latest.isFile && latest.length() > 0L) return latest
+        val versions = File(dir, "versions")
+            .listFiles()
+            .orEmpty()
+            .filter { it.isFile && it.extension == "json" && it.length() > 0L }
+            .sortedByDescending { it.lastModified() }
+        return versions.firstOrNull()
     }
+
+    fun hasLocalBackup(context: Context): Boolean = findLatestLocalBackupFile(context) != null
 
     fun getLocalBackupInfo(context: Context): String? {
         val file = File(File(context.filesDir, "cloud_backups"), "turni_cloud_backup_latest.json")

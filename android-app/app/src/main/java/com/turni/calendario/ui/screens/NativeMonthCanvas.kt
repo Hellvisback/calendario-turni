@@ -55,7 +55,8 @@ internal fun calendarAnnotationIcon(hasNotes:Boolean,hasTags:Boolean):String? = 
 
 private data class PaintedDay(val info:CalendarDayInfo,val shifts:List<Pair<AssignedShift,ShiftDefinition>>,
     val preview:Boolean,val onCall:Boolean,val original:String?,val holidayName:String?,val hasNotes:Boolean,val hasTags:Boolean,
-    val onCallCalloutCount:Int=0,val onCallOvertimeHours:Float=0f)
+    val onCallCalloutCount:Int=0,val onCallOvertimeHours:Float=0f,
+    val availabilityCalloutCount:Int=0,val availabilityOvertimeHours:Float=0f)
 private data class CalendarExtraState(val overtime: Float, val permission: Float, val travel: Boolean)
 private data class ExtraWeights(val overtime: Float, val permission: Float, val travel: Float) {
     val max: Float get() = maxOf(overtime, permission, travel)
@@ -388,7 +389,9 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
         val holidayName=if(previewData!=null)previewData.holidays[day.date] else ShiftRepository.isHoliday(day.date)?.name
         val callouts=extra.onCallCallouts
         val calloutOvertime=callouts.fold(0f){acc,c->if(c.overtimeHours.isFinite()&&c.overtimeHours>0f)acc+c.overtimeHours else acc}
-        PaintedDay(day,shifts,previewId!=null,onCall,original,holidayName,calendarHasNotes(extra.notes,actual),extra.tagIds.isNotEmpty(),callouts.size,calloutOvertime)
+        val availabilityCallouts=extra.availabilityCallouts
+        val availabilityOvertime=availabilityCallouts.fold(0f){acc,c->if(c.overtimeHours.isFinite()&&c.overtimeHours>0f)acc+c.overtimeHours else acc}
+        PaintedDay(day,shifts,previewId!=null,onCall,original,holidayName,calendarHasNotes(extra.notes,actual),extra.tagIds.isNotEmpty(),callouts.size,calloutOvertime,availabilityCallouts.size,availabilityOvertime)
     }}}
     val settledEditProgress=rememberUpdatedState(if(editing)1f else 0f)
     // Offscreen pages keep settled geometry; read state strictly inside draw/graphicsLayer phases (zero 60fps recompositions).
@@ -474,6 +477,8 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
     val mediumTypeface=remember{Typeface.create("sans-serif-medium",Typeface.NORMAL)}
     val bellOutline=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33").toPath()}
     val bellFill=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33Z").toPath()}
+    val availabilityPhonePath=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92Z").toPath()}
+    val availabilityWavePath=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M14.05 2a9 9 0 0 1 8 7.94M14.05 6A5 5 0 0 1 18 10").toPath()}
     val messageOutline=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M4 4h16v16l-5-4H4V4ZM8 8h8M8 12h5").toPath()}
     val tagOutline=remember{androidx.compose.ui.graphics.vector.PathParser().parsePathString("M20.59 13.41 13.42 20.59a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.58a2 2 0 0 1 0 2.83ZM7 7h.01").toPath()}
     val paint=remember{Paint(Paint.ANTI_ALIAS_FLAG).apply{textAlign=Paint.Align.CENTER}}
@@ -657,9 +662,11 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 val date=item.info.date;val today=date==todayDate;val chosen=date==selection||date==anchor
                 val cycle=if(editing&&mode==CalendarEditMode.ROTATION)rotationCycleNumber(anchor,date,rotation?.daySequence?.size?:0)else null
                 val periodAnchor=editing&&mode==CalendarEditMode.RANGE&&date==anchor
+                val hasBellMarker=item.onCall||previousBells.contains(date)||item.onCallCalloutCount>0
+                val hasAvailability=item.availabilityCalloutCount>0
                 val bellLayout=calendarBellLayout(
                     periodAnchor = periodAnchor,
-                    hasBell = item.onCall || previousBells.contains(date),
+                    hasBell = hasBellMarker || hasAvailability,
                     hasCycleMarker = cycle != null,
                 )
                 // Keep the day number strictly centered in every mode; the compact Expressive cycle pill sits clear at the edge.
@@ -798,11 +805,14 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                 }
                 val hasCallouts=item.onCallCalloutCount>0
                 val bellAlpha=if(hasCallouts)maxOf(bellWeight,1f) else bellWeight
-                if(bellAlpha>0){
-                    val bellSize=dp(bellLayout.sizeDp)
-                    val bellOffsetX=dp(calendarDateRowSideIconOffsetDp(cellWidth/px,bellLayout.sizeDp,bellLayout.offsetFromCenterXDp))
+                val bellActive=bellAlpha>0
+                if(bellActive){
+                    val bellSizeDp=if(hasAvailability){if(periodAnchor)7f else 8f} else bellLayout.sizeDp
+                    val bellCenterYDp=if(hasAvailability){if(periodAnchor)7.5f else 8.5f} else bellLayout.centerYDp
+                    val bellSize=dp(bellSizeDp)
+                    val bellOffsetX=dp(calendarDateRowSideIconOffsetDp(cellWidth/px,bellSizeDp,bellLayout.offsetFromCenterXDp))
                     val bx=center+bellOffsetX
-                    val by=y+dp(bellLayout.centerYDp)
+                    val by=y+dp(bellCenterYDp)
                     val needsBellBacking=contrastRatio(annotationBackdrop,amber)<3.0f
                     if(needsBellBacking){
                         drawCircle(Color(palette.onCall.fill).copy(alpha=0.90f*bellAlpha),bellSize*0.72f,Offset(bx,by))
@@ -823,6 +833,28 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                         drawPath(bellFill,bellStrokeColor)
                     }
                     drawPath(bellOutline,bellStrokeColor,style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round));drawContext.canvas.restore()
+                }
+                if(hasAvailability){
+                    val availSizeDp=if(bellActive){if(periodAnchor)7f else 8f} else if(periodAnchor)7.5f else 10f
+                    val availCenterYDp=if(bellActive){if(periodAnchor)20.5f else 19.5f} else if(periodAnchor)20.5f else 13f
+                    val availOffsetDp=if(periodAnchor)16f else 18f
+                    val availSize=dp(availSizeDp)
+                    val availOffsetX=dp(calendarDateRowSideIconOffsetDp(cellWidth/px,availSizeDp,availOffsetDp))
+                    val ax=center+availOffsetX
+                    val ay=y+dp(availCenterYDp)
+                    val availBaseTone=if(item.availabilityOvertimeHours>0f)palette.overtime else palette.success
+                    val availBaseInk=Color(availBaseTone.ink)
+                    val needsAvailBacking=contrastRatio(annotationBackdrop,availBaseInk)<3.0f
+                    if(needsAvailBacking){
+                        drawCircle(Color(availBaseTone.fill).copy(alpha=0.90f),availSize*0.72f,Offset(ax,ay))
+                    }
+                    val availColor=if(needsAvailBacking)availBaseInk else readableIndicator(annotationBackdrop,availBaseInk)
+                    val scale=availSize/24f
+                    drawContext.canvas.save();drawContext.canvas.translate(ax-availSize/2,ay-availSize/2);drawContext.canvas.scale(scale,scale)
+                    drawPath(availabilityPhonePath,availColor.copy(alpha=0.22f))
+                    drawPath(availabilityPhonePath,availColor,style=Stroke(1.8f,cap=StrokeCap.Round,join=StrokeJoin.Round))
+                    drawPath(availabilityWavePath,availColor,style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round))
+                    drawContext.canvas.restore()
                 }
                 val noteChanged=previousNotes.contains(date)!=hasAnnotation
                 val noteAlpha=if(noteChanged){if(hasAnnotation)noteProgress.value else 1f-noteProgress.value}else if(hasAnnotation)1f else 0f
@@ -1049,7 +1081,7 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
             data.chunked(7).forEach{week->Row(Modifier.weight(1f).fillMaxWidth()){
                 week.forEach{day->Box(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants=true){
                     role=Role.Button;this.text=AnnotatedString(day.info.date.dayOfMonth.toString());selected=selection==day.info.date||anchor==day.info.date
-                    contentDescription=buildString{append(day.info.date.toString());if(day.info.date in restDates)append(", riposo minimo non rispettato");if(day.info.date in consecutiveAlertDates)append(", turni consecutivi superati");day.holidayName?.let{append(", festività: $it")};if(day.onCall)append(", reperibilità");if(day.onCallCalloutCount>0){append(", ${day.onCallCalloutCount} ${if(day.onCallCalloutCount==1)"chiamata" else "chiamate"} in reperibilità");if(day.onCallOvertimeHours>0f)append(", straordinario reperibilità ${calendarOvertimeLabel(day.onCallOvertimeHours)}")};if(day.hasNotes)append(", note presenti");if(day.hasTags)append(", etichette presenti");day.shifts.forEach{(shift,def)->append(", ");append(calendarShiftAccessibility(def.name,def.timeRangeFormatted,shift.overtimeHours,shift.isTrasferta,shift.permissionHours))};if(day.preview)append(", anteprima");if(editing&&mode==CalendarEditMode.RANGE&&day.info.date==anchor)append(", inizio periodo: scegli un giorno precedente o successivo");if(editing&&mode==CalendarEditMode.ROTATION)rotationCycleNumber(anchor,day.info.date,rotation?.daySequence?.size?:0)?.let{append(", inizio ciclo $it")}}
+                    contentDescription=buildString{append(day.info.date.toString());if(day.info.date in restDates)append(", riposo minimo non rispettato");if(day.info.date in consecutiveAlertDates)append(", turni consecutivi superati");day.holidayName?.let{append(", festività: $it")};if(day.onCall)append(", reperibilità");if(day.onCallCalloutCount>0){append(", ${day.onCallCalloutCount} ${if(day.onCallCalloutCount==1)"chiamata" else "chiamate"} in reperibilità");if(day.onCallOvertimeHours>0f)append(", straordinario reperibilità ${calendarOvertimeLabel(day.onCallOvertimeHours)}")};if(day.availabilityCalloutCount>0){append(", ${day.availabilityCalloutCount} ${if(day.availabilityCalloutCount==1)"chiamata" else "chiamate"} in disponibilità");if(day.availabilityOvertimeHours>0f)append(", straordinario disponibilità ${calendarOvertimeLabel(day.availabilityOvertimeHours)}")};if(day.hasNotes)append(", note presenti");if(day.hasTags)append(", etichette presenti");day.shifts.forEach{(shift,def)->append(", ");append(calendarShiftAccessibility(def.name,def.timeRangeFormatted,shift.overtimeHours,shift.isTrasferta,shift.permissionHours))};if(day.preview)append(", anteprima");if(editing&&mode==CalendarEditMode.RANGE&&day.info.date==anchor)append(", inizio periodo: scegli un giorno precedente o successivo");if(editing&&mode==CalendarEditMode.ROTATION)rotationCycleNumber(anchor,day.info.date,rotation?.daySequence?.size?:0)?.let{append(", inizio ciclo $it")}}
                 }.pointerInput(day.info.date){
                     awaitEachGesture{
                         val down=awaitFirstDown(requireUnconsumed=false)

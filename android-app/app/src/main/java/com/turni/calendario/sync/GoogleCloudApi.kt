@@ -1,6 +1,7 @@
 package com.turni.calendario.sync
 
 import com.turni.calendario.model.AssignedShift
+import com.turni.calendario.model.OnCallCallout
 import com.turni.calendario.model.ShiftCategory
 import com.turni.calendario.model.ShiftDefinition
 import org.json.JSONArray
@@ -145,6 +146,20 @@ object GoogleDriveRemote {
         JSONObject(json)
         return json
     }
+
+    fun deleteAll(token: String): Int {
+        val backups = history(token)
+        var deleted = 0
+        for (file in backups) {
+            try {
+                GoogleHttp.request(token, "$ROOT/${encoded(file.id)}", "DELETE")
+                deleted++
+            } catch (error: GoogleApiException) {
+                if (error.code == 404) deleted++ else throw error
+            }
+        }
+        return deleted
+    }
 }
 
 /** Pure event construction kept separate so date, overtime and ownership invariants can be tested. */
@@ -183,6 +198,72 @@ object GoogleCalendarEventBuilder {
             event.put("start", JSONObject().put("dateTime", start.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)).put("timeZone", zone.id))
             event.put("end", JSONObject().put("dateTime", end.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)).put("timeZone", zone.id))
         }
+        val overrides = JSONArray()
+        reminderMinutes?.let { overrides.put(JSONObject().put("method", "popup").put("minutes", it.coerceIn(0, 40320))) }
+        event.put("reminders", JSONObject().put("useDefault", false).put("overrides", overrides))
+        return event
+    }
+
+    private fun formatOvertime(hours: Float): String {
+        val totalMinutes = (hours.coerceAtLeast(0f) * 60f).roundToLong()
+        val h = totalMinutes / 60L
+        val m = totalMinutes % 60L
+        return when {
+            h > 0 && m > 0 -> "+${h}h${"%02d".format(m)}m"
+            h > 0 -> "+${h}h"
+            else -> "+${m}m"
+        }
+    }
+
+    private fun formatCalloutLine(callout: OnCallCallout): String {
+        val start = callout.startTime?.trim()?.takeIf { it.isNotEmpty() }
+        val end = callout.endTime?.trim()?.takeIf { it.isNotEmpty() }
+        val call = callout.callTime?.trim()?.takeIf { it.isNotEmpty() }
+        val hasOvertime = callout.overtimeHours.isFinite() && callout.overtimeHours > 0f
+        val header = when {
+            start != null && end != null -> {
+                val suffix = if (hasOvertime) " (${formatOvertime(callout.overtimeHours)})" else ""
+                "Intervento $start – $end$suffix"
+            }
+            call != null -> {
+                val suffix = if (hasOvertime) " (${formatOvertime(callout.overtimeHours)})" else " (0 h)"
+                "Chiamata $call$suffix"
+            }
+            else -> {
+                val suffix = if (hasOvertime) " (${formatOvertime(callout.overtimeHours)})" else " (0 h)"
+                "Chiamata$suffix"
+            }
+        }
+        val note = callout.notes.trim()
+        return if (note.isNotEmpty()) "$header – $note" else header
+    }
+
+    fun buildOnCallEvent(
+        date: LocalDate,
+        workProfileId: String,
+        callouts: List<OnCallCallout> = emptyList(),
+        reminderMinutes: Int? = null,
+    ): JSONObject {
+        val assignmentId = "oncall:$workProfileId"
+        val description = callouts.joinToString("\n") { formatCalloutLine(it) }
+        val event = JSONObject()
+            .put("id", stableId(date, assignmentId))
+            .put("summary", "Reperibilità")
+            .put("description", description)
+            .put("start", JSONObject().put("date", date.toString()))
+            .put("end", JSONObject().put("date", date.plusDays(1).toString()))
+            .put(
+                "extendedProperties",
+                JSONObject().put(
+                    "private",
+                    JSONObject()
+                        .put("turnisync", "1")
+                        .put("assignmentId", assignmentId)
+                        .put("localDate", date.toString())
+                        .put("workProfileId", workProfileId)
+                        .put("kind", "oncall"),
+                ),
+            )
         val overrides = JSONArray()
         reminderMinutes?.let { overrides.put(JSONObject().put("method", "popup").put("minutes", it.coerceIn(0, 40320))) }
         event.put("reminders", JSONObject().put("useDefault", false).put("overrides", overrides))
@@ -243,12 +324,14 @@ object GoogleCalendarRemote {
 
     fun sync(token: String, calendarId: String, shifts: List<Pair<LocalDate, AssignedShift>>, definitions: List<ShiftDefinition>,
              start: LocalDate, end: LocalDate, syncExactHours: Boolean = true, reminderMinutes: Int? = 60,
-             includeRestDays: Boolean = false, workProfileId: String? = null): Int {
+             includeRestDays: Boolean = false, workProfileId: String? = null,
+             onCallDays: Map<LocalDate, List<OnCallCallout>> = emptyMap()): Int {
         require(!end.isBefore(start)) { "L'intervallo delle date non è valido." }
         validateCalendar(token, calendarId)
         val url = eventsUrl(calendarId)
         val zone = ZoneId.systemDefault()
         val selectedWorkIds = workProfileId?.let { setOf(it) } ?: definitions.map { it.workProfileId }.toSet()
+        val primaryWorkProfileId = workProfileId ?: definitions.firstOrNull()?.workProfileId ?: "principale"
         val existing = mutableListOf<JSONObject>()
         pages(token, url, mapOf("privateExtendedProperty" to "turnisync=1", "maxResults" to "2500", "showDeleted" to "false",
             "timeMin" to start.atStartOfDay(zone).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
@@ -259,11 +342,20 @@ object GoogleCalendarRemote {
         }
         val models = definitions.associateBy { it.id }
         // Prepare the entire batch before any network write: malformed local data cannot trigger cleanup.
-        val desired = shifts.filter { it.first >= start && it.first <= end }.mapNotNull { (date, shift) ->
+        val desired = linkedMapOf<String, JSONObject>()
+        shifts.filter { it.first >= start && it.first <= end }.forEach { (date, shift) ->
             val definition = models[shift.shiftDefId] ?: throw IllegalArgumentException("Il modello del turno non è disponibile.")
-            if (!includeRestDays && definition.category == ShiftCategory.RIPOSO) null
-            else GoogleCalendarEventBuilder.build(date, shift, definition, syncExactHours, reminderMinutes, zone)
-        }.associateBy { it.getString("id") }
+            if (includeRestDays || definition.category != ShiftCategory.RIPOSO) {
+                val event = GoogleCalendarEventBuilder.build(date, shift, definition, syncExactHours, reminderMinutes, zone)
+                desired[event.getString("id")] = event
+            }
+        }
+        onCallDays.forEach { (date, callouts) ->
+            if (date in start..end) {
+                val event = GoogleCalendarEventBuilder.buildOnCallEvent(date, primaryWorkProfileId, callouts, reminderMinutes)
+                desired[event.getString("id")] = event
+            }
+        }
         val existingById = existing.associateBy { it.getString("id") }
         for ((id, event) in desired) {
             if (existingById.containsKey(id)) GoogleHttp.json(token, "$url/${encoded(id)}", "PUT", event)

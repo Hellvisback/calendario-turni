@@ -93,12 +93,8 @@ object DatabaseRestore {
             endOvertimeHours = o.optDouble("endOvertimeHours", 0.0).toFloat(),
             endPermissionHours = o.optDouble("endPermissionHours", 0.0).toFloat()
         ) }
-        fun parseExtra(o: JSONObject) = DayExtraInfo(
-            date = LocalDate.parse(o.getString("date")), overtimeHours = o.optDouble("overtimeHours", 0.0).toFloat(),
-            isTrasferta = o.optBoolean("isTrasferta"), isOnCallManual = o.tristate("isOnCallManual"),
-            hideExShift = o.optBoolean("hideExShift"), rotationCleared = o.optBoolean("rotationCleared"),
-            notes = o.optString("notes"), actualEndTime = o.optional("actualEndTime"), tagIds = if(o.has("tagIds"))o.getJSONArray("tagIds").strings()else emptyList(),
-            onCallCallouts = o.optJSONArray("onCallCallouts")?.let { arr ->
+        fun parseCallouts(o: JSONObject, key: String): List<OnCallCallout> =
+            o.optJSONArray(key)?.let { arr ->
                 (0 until arr.length()).map { idx ->
                     val c = arr.getJSONObject(idx)
                     val rawOvertime = if (!c.has("overtimeHours") || c.isNull("overtimeHours")) {
@@ -122,11 +118,22 @@ object DatabaseRestore {
                     )
                 }
             } ?: emptyList()
+
+        fun parseExtra(o: JSONObject) = DayExtraInfo(
+            date = LocalDate.parse(o.getString("date")), overtimeHours = o.optDouble("overtimeHours", 0.0).toFloat(),
+            isTrasferta = o.optBoolean("isTrasferta"), isOnCallManual = o.tristate("isOnCallManual"),
+            hideExShift = o.optBoolean("hideExShift"), rotationCleared = o.optBoolean("rotationCleared"),
+            notes = o.optString("notes"), actualEndTime = o.optional("actualEndTime"), tagIds = if(o.has("tagIds"))o.getJSONArray("tagIds").strings()else emptyList(),
+            onCallCallouts = parseCallouts(o, "onCallCallouts"),
+            availabilityCallouts = parseCallouts(o, "availabilityCallouts")
         )
         fun validateCallouts(extra: DayExtraInfo) {
             require(extra.onCallCallouts.all {
                 it.id.isNotBlank() && it.overtimeHours.isFinite() && it.overtimeHours in 0f..24f
             }) { "Chiamata di reperibilità non valida" }
+            require(extra.availabilityCallouts.all {
+                it.id.isNotBlank() && it.overtimeHours.isFinite() && it.overtimeHours in 0f..24f
+            }) { "Chiamata di disponibilità non valida" }
         }
         val extras = root.items("dayExtraInfo", previous.extras.values.toList(), ::parseExtra)
         validateReferences(definitions, profiles, shifts, rotations)

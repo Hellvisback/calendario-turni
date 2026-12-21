@@ -63,7 +63,8 @@ private typealias ReportProgress = Animatable<Float, AnimationVector1D>
 private data class WorkReportSummary(
     val profile: WorkProfile, val metrics: List<ShiftMetric>, val hours: Float,
     val days: Int, val count: Int, val overtime: Float, val permission: Float,
-    val travel: Int, val onCallDays: Int, val onCallCallouts: Int = 0, val onCallOvertime: Float = 0f
+    val travel: Int, val onCallDays: Int, val onCallCallouts: Int = 0, val onCallOvertime: Float = 0f,
+    val availabilityCallouts: Int = 0, val availabilityOvertime: Float = 0f
 )
 private fun reportNumber(value: Float) = String.format(Locale.ITALIAN, "%.1f", value)
 private fun hourLabel(value: Float) = reportNumber(value) + " h"
@@ -167,25 +168,37 @@ fun ReportScreen(
                     assigned.effectivePermissionHours().coerceIn(0f, baseHours).toDouble()
                 } else 0.0
             }.toFloat()
-            val workCallouts = extrasByProfileSnapshot[work.id].orEmpty()
+            val profileExtrasInPeriod = extrasByProfileSnapshot[work.id].orEmpty()
                 .filterKeys { !it.isBefore(start) && !it.isAfter(end) }
-                .values.flatMap { it.onCallCallouts }
+                .values
+            val workCallouts = profileExtrasInPeriod.flatMap { it.onCallCallouts }
             val onCallCalloutsCount = workCallouts.size
             val onCallOvertimeTotal = workCallouts.sumOf {
                 (if (it.overtimeHours.isFinite()) it.overtimeHours.coerceAtLeast(0f) else 0f).toDouble()
             }.toFloat()
+            val workAvailabilityCallouts = profileExtrasInPeriod.flatMap { it.availabilityCallouts }
+            val availabilityCalloutsCount = workAvailabilityCallouts.size
+            val availabilityOvertimeTotal = workAvailabilityCallouts.sumOf {
+                (if (it.overtimeHours.isFinite()) it.overtimeHours.coerceAtLeast(0f) else 0f).toDouble()
+            }.toFloat()
+            val totalCalloutOvertime = onCallOvertimeTotal + availabilityOvertimeTotal
+            val onCallDaysCount = generateSequence(start) { it.plusDays(1) }
+                .takeWhile { !it.isAfter(end) }
+                .count { ShiftRepository.isOnCall(it, work.id) }
             WorkReportSummary(
                 work,
                 workMetrics,
-                workMetrics.sumOf { it.hours.toDouble() }.toFloat() + onCallOvertimeTotal,
+                workMetrics.sumOf { it.hours.toDouble() }.toFloat() + totalCalloutOvertime,
                 shifts.filter { it.second.category == ShiftCategory.LAVORO }.map { it.first.date }.distinct().size,
                 shifts.size,
-                shifts.sumOf { it.first.effectiveOvertimeHours().toDouble() }.toFloat() + onCallOvertimeTotal,
+                shifts.sumOf { it.first.effectiveOvertimeHours().toDouble() }.toFloat() + totalCalloutOvertime,
                 permissionTotal,
                 shifts.count { it.first.isTrasferta },
-                shifts.map { it.first.date }.distinct().count { ShiftRepository.isOnCall(it, work.id) },
+                onCallDaysCount,
                 onCallCalloutsCount,
-                onCallOvertimeTotal
+                onCallOvertimeTotal,
+                availabilityCalloutsCount,
+                availabilityOvertimeTotal
             )
         }
     }
@@ -197,7 +210,10 @@ fun ReportScreen(
     }
     val periodKey = "$mode/$start/$end"
     val hasOnCallCard = stats.countReperibilita > 0 || stats.countOnCallCallouts > 0
-    val shapeKeys = metrics.map { "model:"+it.definition.id } + if(hasOnCallCard) listOf("oncall") else emptyList()
+    val hasAvailabilityCard = stats.countAvailabilityCallouts > 0
+    val shapeKeys = metrics.map { "model:"+it.definition.id } +
+        (if(hasOnCallCard) listOf("oncall") else emptyList()) +
+        (if(hasAvailabilityCard) listOf("availability") else emptyList())
     val shapePlan = remember(shapeKeys) { reportShapePlan(shapeKeys) }
     Box(Modifier.fillMaxSize().background(ObsidianBackground).onGloballyPositioned { rootTop=it.boundsInRoot().top }) {
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal=16.dp)) {
@@ -295,37 +311,85 @@ fun ReportScreen(
                 ready = computedStats != null,
                 periodKey = periodKey,
                 onCallCallouts = stats.countOnCallCallouts,
-                onCallOvertime = stats.onCallOvertimeHours
+                onCallOvertime = stats.onCallOvertimeHours,
+                availabilityCallouts = stats.countAvailabilityCallouts,
+                availabilityOvertime = stats.availabilityOvertimeHours
             )
         }
         item("hero-gap") { Spacer(Modifier.height(12.dp)) }
         val metricsPerRow = if (density.fontScale > 1.3f) 1 else 2
-        val metricRows = metrics.chunked(metricsPerRow)
+        val gridCards: List<String> = buildList {
+            metrics.forEachIndexed { idx, _ -> add("m:$idx") }
+            if (hasOnCallCard) add("oncall")
+            if (hasAvailabilityCard) add("availability")
+        }
+        val metricRows = gridCards.chunked(metricsPerRow)
         items(metricRows.size, key = { "metrics:$periodKey:$it" }) { rowIndex ->
             val row = metricRows[rowIndex]
             Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                row.forEachIndexed { column,metric ->
-                    key(metric.definition.id) {
-                    ReportMetric(metric.definition.name,metric.definition.color,metric.count,metric.hours,
-                        metric.definition.isAllDay && metric.hours==0f,shapePlan[rowIndex*metricsPerRow+column],
-                        rowIndex*metricsPerRow+column,progress,Modifier.weight(1f),definitionId=metric.definition.id)
+                row.forEachIndexed { column, cardKey ->
+                    val globalIndex = rowIndex * metricsPerRow + column
+                    val shape = shapePlan.getOrElse(globalIndex) { shapePlan.last() }
+                    when {
+                        cardKey.startsWith("m:") -> {
+                            val metric = metrics[cardKey.removePrefix("m:").toInt()]
+                            key(metric.definition.id) {
+                                ReportMetric(
+                                    metric.definition.name,
+                                    metric.definition.color,
+                                    metric.count,
+                                    metric.hours,
+                                    metric.definition.isAllDay && metric.hours == 0f,
+                                    shape,
+                                    globalIndex,
+                                    progress,
+                                    Modifier.weight(1f),
+                                    definitionId = metric.definition.id,
+                                )
+                            }
+                        }
+                        cardKey == "oncall" -> {
+                            key("oncall") {
+                                ReportMetric(
+                                    "Reperibilità",
+                                    ColorReperibilita,
+                                    stats.countReperibilita,
+                                    0f,
+                                    false,
+                                    shape,
+                                    globalIndex,
+                                    progress,
+                                    Modifier.weight(1f),
+                                    onCall = true,
+                                    onCallCallouts = stats.countOnCallCallouts,
+                                )
+                            }
+                        }
+                        cardKey == "availability" -> {
+                            key("availability") {
+                                ReportMetric(
+                                    "Disponibilità",
+                                    Color(currentTurniPalette.success.ink),
+                                    stats.countAvailabilityCallouts,
+                                    stats.availabilityOvertimeHours,
+                                    false,
+                                    shape,
+                                    globalIndex,
+                                    progress,
+                                    Modifier.weight(1f),
+                                    availability = true,
+                                    availabilityOvertime = stats.availabilityOvertimeHours,
+                                )
+                            }
+                        }
                     }
                 }
-                if(row.size==1 && metricsPerRow==2) {
-                    if(hasOnCallCard) ReportMetric("Reperibilità",ColorReperibilita,stats.countReperibilita,0f,false,
-                        shapePlan.last(),metrics.size,progress,Modifier.weight(1f),true,onCallCallouts=stats.countOnCallCallouts)
-                    else Spacer(Modifier.weight(1f))
+                if (row.size < metricsPerRow) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
-        if(hasOnCallCard && (metricsPerRow==1 || metrics.size%2==0)) item("oncall:$periodKey") {
-            Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                ReportMetric("Reperibilità",ColorReperibilita,stats.countReperibilita,0f,false,
-                    shapePlan.last(),metrics.size,progress,Modifier.weight(1f),true,onCallCallouts=stats.countOnCallCallouts)
-                if(metricsPerRow==2)Spacer(Modifier.weight(1f))
-            }
-        }
-        if (activeDefinitions.isEmpty() && metrics.isEmpty() && !hasOnCallCard) item("empty-models") {
+        if (activeDefinitions.isEmpty() && metrics.isEmpty() && !hasOnCallCard && !hasAvailabilityCard) item("empty-models") {
             Surface(shape = RoundedCornerShape(20.dp), color = ObsidianSurface, modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -375,7 +439,7 @@ fun ReportScreen(
                     }
                 }
             }
-        } else if (metrics.isEmpty() && !hasOnCallCard) item("empty") {
+        } else if (metrics.isEmpty() && !hasOnCallCard && !hasAvailabilityCard) item("empty") {
             Surface(shape=RoundedCornerShape(18.dp),color=ObsidianSurface) {
                 Text("Nessun turno nel periodo selezionato",Modifier.fillMaxWidth().padding(20.dp),fontSize=12.sp,color=reportMuted,textAlign=TextAlign.Center)
             }
@@ -490,11 +554,20 @@ private fun ReportWorkSection(summary:WorkReportSummary,index:Int,lastIndex:Int,
                 } }
             }
             if (summary.overtime > 0f) {
+                val breakdown = buildList {
+                    if (summary.onCallOvertime > 0f) add("${hourLabel(summary.onCallOvertime)} rep.")
+                    if (summary.availabilityOvertime > 0f) add("${hourLabel(summary.availabilityOvertime)} disp.")
+                }
+                val totalCalloutOt = summary.onCallOvertime + summary.availabilityOvertime
                 val overtimeText = when {
-                    summary.onCallOvertime > 0f && summary.onCallOvertime < summary.overtime ->
-                        "${hourLabel(summary.overtime)} (di cui ${hourLabel(summary.onCallOvertime)} rep.)"
-                    summary.onCallOvertime > 0f ->
+                    breakdown.isNotEmpty() && totalCalloutOt < summary.overtime ->
+                        "${hourLabel(summary.overtime)} (di cui ${breakdown.joinToString(", ")})"
+                    breakdown.size == 1 && summary.onCallOvertime > 0f ->
                         "${hourLabel(summary.overtime)} (da reperibilità)"
+                    breakdown.size == 1 && summary.availabilityOvertime > 0f ->
+                        "${hourLabel(summary.overtime)} (da disponibilità)"
+                    breakdown.isNotEmpty() ->
+                        "${hourLabel(summary.overtime)} (${breakdown.joinToString(", ")})"
                     else -> hourLabel(summary.overtime)
                 }
                 ReportWorkExtra("Straordinari", overtimeText)
@@ -510,7 +583,15 @@ private fun ReportWorkSection(summary:WorkReportSummary,index:Int,lastIndex:Int,
                 }
                 ReportWorkExtra("Chiamate reperibilità", calloutText)
             }
-            if (summary.count == 0 && summary.onCallCallouts == 0) Text("Nessun turno nel periodo", Modifier.padding(vertical = 10.dp), fontSize = 10.sp, color = reportMuted)
+            if (summary.availabilityCallouts > 0) {
+                val availText = if (summary.availabilityOvertime > 0f) {
+                    "${summary.availabilityCallouts} · +${hourLabel(summary.availabilityOvertime)}"
+                } else {
+                    "${summary.availabilityCallouts} · 0 h straord."
+                }
+                ReportWorkExtra("Chiamate disponibilità", availText)
+            }
+            if (summary.count == 0 && summary.onCallCallouts == 0 && summary.availabilityCallouts == 0) Text("Nessun turno nel periodo", Modifier.padding(vertical = 10.dp), fontSize = 10.sp, color = reportMuted)
         }
     }
 }
@@ -532,7 +613,9 @@ private fun ReportHero(
     ready: Boolean = true,
     periodKey: String = "",
     onCallCallouts: Int = 0,
-    onCallOvertime: Float = 0f
+    onCallOvertime: Float = 0f,
+    availabilityCallouts: Int = 0,
+    availabilityOvertime: Float = 0f
 ) {
     val dark = TurniThemeState.dark
     val palette = currentTurniPalette
@@ -961,7 +1044,7 @@ private fun ReportHero(
                 }
 
                 // 4. Pillole semantiche compatte per extra
-                if (overtime > 0f || permission > 0f || onCallCallouts > 0) {
+                if (overtime > 0f || permission > 0f || onCallCallouts > 0 || availabilityCallouts > 0) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -997,6 +1080,24 @@ private fun ReportHero(
                             }
                             ReportSemanticPill(
                                 text = calloutLabel,
+                                background = bg,
+                                ink = ink,
+                                icon = "phone-call"
+                            )
+                        }
+                        if (availabilityCallouts > 0) {
+                            val bg = Color(palette.success.fill)
+                            val ink = readableInk(bg, Color(palette.success.ink))
+                            val availLabel = buildString {
+                                append("$availabilityCallouts ")
+                                append(if (availabilityCallouts == 1) "chiamata" else "chiamate")
+                                append(" disp.")
+                                if (availabilityOvertime > 0f) {
+                                    append(" · +${hourLabel(availabilityOvertime)}")
+                                }
+                            }
+                            ReportSemanticPill(
+                                text = availLabel,
                                 background = bg,
                                 ink = ink,
                                 icon = "phone-call"
@@ -1145,11 +1246,22 @@ private fun ReportMetric(
     modifier: Modifier,
     onCall: Boolean = false,
     definitionId: String? = null,
-    onCallCallouts: Int = 0
+    onCallCallouts: Int = 0,
+    availability: Boolean = false,
+    availabilityOvertime: Float = 0f
 ) {
     val dark = TurniThemeState.dark
     val style = TurniThemeState.style
-    val tone = remember(color, dark, onCall, style, definitionId) { metricColorStyle(color, dark, onCall, style, definitionId) }
+    val palette = currentTurniPalette
+    val tone = remember(color, dark, onCall, availability, style, definitionId, palette) {
+        if (availability) {
+            val fill = Color(palette.success.fill)
+            val ink = Color(palette.success.ink)
+            MetricColorStyle(fill, ink, readableInk(fill, ink.copy(alpha = 0.86f)))
+        } else {
+            metricColorStyle(color, dark, onCall, style, definitionId)
+        }
+    }
     val background = tone.fill
     val ink = tone.ink
     val secondaryInk = tone.secondaryInk
@@ -1190,11 +1302,15 @@ private fun ReportMetric(
         ) {
             Text(name, color = ink, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             ReportAnimatedValue(count.toFloat(), animation, fontSize = 30.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.3).sp, color = ink)
-            if (onCall || allDay) {
+            if (onCall || availability || allDay) {
                 val subtitle = when {
                     onCall && onCallCallouts > 0 ->
                         "${if (count == 1) "giorno" else "giorni"} · $onCallCallouts ${if (onCallCallouts == 1) "chiamata" else "chiamate"}"
                     onCall -> "giornate"
+                    availability && availabilityOvertime > 0f ->
+                        "${if (count == 1) "chiamata" else "chiamate"} · +${hourLabel(availabilityOvertime)}"
+                    availability ->
+                        "${if (count == 1) "chiamata" else "chiamate"} · 0 h"
                     else -> "Giornata intera"
                 }
                 Text(subtitle, color = secondaryInk, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)

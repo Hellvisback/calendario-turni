@@ -124,8 +124,7 @@ fun ReperibilitaSettingsScreen(
     onNavigateToTurni: (() -> Unit)? = null,
 ) {
     val config = ShiftRepository.reperibilitaConfig
-    val activeProfileId = ShiftRepository.activeWorkProfileId
-    val hasActiveShifts = ShiftRepository.shiftDefinitions.any { it.workProfileId == activeProfileId }
+    val hasActiveShifts = ShiftRepository.shiftDefinitions.isNotEmpty()
     val enabled = config.mode != ReperibilitaMode.MANUALE
     var feedback by remember { mutableStateOf<ActionFeedback?>(null) }
     var lastAutoModeName by rememberSaveable {
@@ -246,7 +245,7 @@ fun ReperibilitaSettingsScreen(
                                     onChange = { ids ->
                                         updateConfig { it.copy(shiftSpecificIds = ids) }
                                         feedback = if (ids.isEmpty()) {
-                                            ActionFeedback("Nessun turno selezionato", isDestructive = true)
+                                            ActionFeedback("Nessun turno selezionato", isError = true)
                                         } else {
                                             ActionFeedback("Regole reperibilità salvate")
                                         }
@@ -308,7 +307,7 @@ fun ReperibilitaSettingsScreen(
                                                 it.copy(seasonal = it.seasonal.copy(winterShiftIds = ids))
                                             }
                                             feedback = if (ids.isEmpty()) {
-                                                ActionFeedback("Nessun modello selezionato", isDestructive = true)
+                                                ActionFeedback("Nessun modello selezionato", isError = true)
                                             } else {
                                                 ActionFeedback("Modelli stagionali aggiornati")
                                             }
@@ -400,7 +399,7 @@ fun ReperibilitaSettingsScreen(
         if (!hasActiveShifts && onNavigateToTurni != null) {
             CloudCard(
                 title = "Nessun modello di turno",
-                subtitle = "Crea un turno nel lavoro attivo per associarlo alla reperibilità.",
+                subtitle = "Crea un turno per associarlo alla reperibilità.",
                 accent = ExpressivePastel.AMBER,
             ) {
                 CloudButton(
@@ -547,9 +546,7 @@ private fun OnCallWorkGroupedCards(
     onCreateShift: (() -> Unit)? = null,
 ) {
     val activeProfileId = ShiftRepository.activeWorkProfileId
-    val all = ShiftRepository.shiftDefinitions
-        .filter { it.workProfileId == activeProfileId }
-        .sortedChronologically()
+    val all = ShiftRepository.shiftDefinitions.sortedChronologically()
     val profiles = ShiftRepository.workProfiles.toList()
 
     if (all.isEmpty()) {
@@ -562,7 +559,9 @@ private fun OnCallWorkGroupedCards(
         return
     }
 
-    val grouped = all.groupBy { it.workProfileId }.entries.toList()
+    val grouped = all.groupBy { it.workProfileId }.entries.sortedBy { (workId, _) ->
+        if (workId == activeProfileId) 0 else 1
+    }
     if (profiles.size <= 1 || grouped.size <= 1) {
         CloudCard(
             title = "Modelli di turno",
@@ -687,9 +686,7 @@ private fun OnCallModelChoices(
     onCreateShift: (() -> Unit)? = null,
 ) {
     val activeProfileId = ShiftRepository.activeWorkProfileId
-    val all = ShiftRepository.shiftDefinitions
-        .filter { it.workProfileId == activeProfileId }
-        .sortedChronologically()
+    val all = ShiftRepository.shiftDefinitions.sortedChronologically()
     val profiles = ShiftRepository.workProfiles.toList()
 
     if (all.isEmpty()) {
@@ -697,7 +694,9 @@ private fun OnCallModelChoices(
         return
     }
 
-    val grouped = all.groupBy { it.workProfileId }.entries.toList()
+    val grouped = all.groupBy { it.workProfileId }.entries.sortedBy { (workId, _) ->
+        if (workId == activeProfileId) 0 else 1
+    }
     grouped.forEachIndexed { groupIndex, (workId, models) ->
         if (groupIndex > 0) {
             SettingsDivider()

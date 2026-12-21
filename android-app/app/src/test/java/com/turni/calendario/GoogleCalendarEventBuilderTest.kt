@@ -1,6 +1,7 @@
 package com.turni.calendario
 
 import com.turni.calendario.model.AssignedShift
+import com.turni.calendario.model.OnCallCallout
 import com.turni.calendario.model.ShiftDefinition
 import com.turni.calendario.sync.GoogleCalendarEventBuilder as Builder
 import org.json.JSONObject
@@ -80,5 +81,56 @@ class GoogleCalendarEventBuilderTest {
     @Test(expected = java.time.format.DateTimeParseException::class)
     fun invalidShiftTimeIsRejectedInsteadOfExportingFakeTime() {
         Builder.build(date, assignment.copy(customStartTime = "invalid"), definition, zone = zone)
+    }
+
+    @Test fun onCallEventIsAllDayOwnedAndHasDistinctStableId() {
+        val event = Builder.buildOnCallEvent(date, "principale")
+        assertEquals("Reperibilità", event.getString("summary"))
+        assertEquals("2026-10-24", event.getJSONObject("start").getString("date"))
+        assertEquals("2026-10-25", event.getJSONObject("end").getString("date"))
+        assertFalse(event.getJSONObject("start").has("dateTime"))
+        assertFalse(event.getJSONObject("start").has("timeZone"))
+        assertFalse(event.getJSONObject("end").has("dateTime"))
+        assertFalse(event.getJSONObject("end").has("timeZone"))
+        assertTrue(Builder.isOwned(event))
+        assertEquals(date, Builder.localDate(event))
+        val props = event.getJSONObject("extendedProperties").getJSONObject("private")
+        assertEquals("oncall:principale", props.getString("assignmentId"))
+        assertEquals("principale", props.getString("workProfileId"))
+        assertEquals("oncall", props.getString("kind"))
+        assertEquals(date.toString(), props.getString("localDate"))
+        val shiftId = Builder.stableId(date, assignment.id)
+        val onCallId = event.getString("id")
+        assertTrue(onCallId.matches(Regex("[a-v0-9]{50}")))
+        assertNotEquals(shiftId, onCallId)
+        assertEquals("", event.getString("description"))
+    }
+
+    @Test fun onCallEventFormatsCalloutDescriptionsAndReminders() {
+        val callouts = listOf(
+            OnCallCallout(
+                startTime = "22:00",
+                endTime = "23:30",
+                overtimeHours = 1.5f,
+                notes = "Guasto linea",
+            ),
+            OnCallCallout(
+                overtimeHours = 0f,
+                notes = "Solo supporto telefonico",
+            ),
+        )
+        val event = Builder.buildOnCallEvent(date, "principale", callouts, reminderMinutes = 30)
+        val description = event.getString("description")
+        assertEquals(
+            "Intervento 22:00 – 23:30 (+1h30m) – Guasto linea\nChiamata (0 h) – Solo supporto telefonico",
+            description,
+        )
+        val reminders = event.getJSONObject("reminders")
+        assertFalse(reminders.getBoolean("useDefault"))
+        assertEquals(30, reminders.getJSONArray("overrides").getJSONObject(0).getInt("minutes"))
+
+        val noReminder = Builder.buildOnCallEvent(date, "principale", callouts, reminderMinutes = null)
+        assertFalse(noReminder.getJSONObject("reminders").getBoolean("useDefault"))
+        assertEquals(0, noReminder.getJSONObject("reminders").getJSONArray("overrides").length())
     }
 }

@@ -230,7 +230,8 @@ fun FluidGlassContainer(
 data class ActionFeedback(
     val message: String,
     val isDestructive: Boolean = false,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val isError: Boolean = false
 )
 
 private data class PerimeterParticle(
@@ -397,7 +398,7 @@ fun ParticleBurstEffect(
 /** Shared action feedback follows the approved status overlay in every destination. */
 @Composable
 fun MagicalActionFeedbackHUD(feedback:ActionFeedback?,onDismiss:()->Unit={},modifier:Modifier=Modifier) {
-    ActionStatusPopup(feedback,onDismiss,modifier)
+    ActionStatusPopup(feedback,onDismiss,modifier,isError=feedback?.isError==true)
 }
 
 /**

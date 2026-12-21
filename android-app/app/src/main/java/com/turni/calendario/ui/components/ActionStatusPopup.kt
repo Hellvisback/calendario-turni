@@ -55,7 +55,12 @@ internal fun statusEdgePoint(width:Float,height:Float,radius:Float,fraction:Floa
 /** Message-sized, theme-aware overlay. Its last content survives the entire exit animation. */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
-internal fun ActionStatusPopup(feedback:ActionFeedback?,onDismiss:()->Unit,modifier:Modifier=Modifier){
+internal fun ActionStatusPopup(
+    feedback:ActionFeedback?,
+    onDismiss:()->Unit,
+    modifier:Modifier=Modifier,
+    isError:Boolean=false,
+){
     var retained by remember{mutableStateOf(feedback)}
     var visible by remember{mutableStateOf(false)}
     val dismiss by rememberUpdatedState(onDismiss)
@@ -67,11 +72,18 @@ internal fun ActionStatusPopup(feedback:ActionFeedback?,onDismiss:()->Unit,modif
         enter=slideInVertically(spring(.88f,360f)){-it/3}+fadeIn(tween(210)),
         exit=slideOutVertically(tween(240,easing=FastOutSlowInEasing)){-it/3}+fadeOut(tween(220))){
         retained?.let{item->key(item.timestamp){
+            val itemIsError=item.isError||(feedback!=null&&isError)
             val destructive=item.isDestructive
-            val tone=if(destructive)currentTurniPalette.danger else currentTurniPalette.success
+            val isDanger=itemIsError||destructive
+            val tone=if(isDanger)currentTurniPalette.danger else currentTurniPalette.success
             val background=Color(tone.fill)
             val ink=Color(tone.ink)
             val border=Color(tone.edge)
+            val iconName=when{
+                itemIsError->"alert-triangle"
+                destructive->"trash"
+                else->"check"
+            }
             val icon=remember{Animatable(0f)}
             LaunchedEffect(Unit){icon.animateTo(1f,tween(520,easing=FastOutSlowInEasing))}
             Box(contentAlignment=Alignment.Center){
@@ -79,14 +91,19 @@ internal fun ActionStatusPopup(feedback:ActionFeedback?,onDismiss:()->Unit,modif
                     modifier=Modifier.widthIn(max=320.dp).semantics{liveRegion=LiveRegionMode.Polite}){
                     Row(Modifier.defaultMinSize(minHeight=44.dp).padding(horizontal=14.dp,vertical=10.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
-                        SiteIcon(if(destructive)"trash" else "check",null,Modifier.size(20.dp).graphicsLayer{
+                        SiteIcon(iconName,null,Modifier.size(20.dp).graphicsLayer{
                             val wave=sin(icon.value*PI).toFloat();scaleX=1f+.12f*wave;scaleY=scaleX
-                            rotationZ=if(destructive)sin(icon.value*2*PI).toFloat()*8f else 0f
+                            if(itemIsError){
+                                translationX=sin(icon.value*3*PI).toFloat()*3.5f*density*(1f-icon.value*0.4f)
+                                rotationZ=0f
+                            }else{
+                                rotationZ=if(destructive)sin(icon.value*2*PI).toFloat()*8f else 0f
+                            }
                         },tint=ink)
                         Text(item.message,Modifier.weight(1f,fill=false),color=ink,fontSize=13.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold)
                     }
                 }
-                StatusPerimeterBurst(destructive,Modifier.matchParentSize())
+                StatusPerimeterBurst(isDanger,Modifier.matchParentSize())
             }
         }}
     }
