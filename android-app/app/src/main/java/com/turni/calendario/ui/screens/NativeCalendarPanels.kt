@@ -10,12 +10,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -855,27 +858,24 @@ internal fun NativeDayCard(date: LocalDate, onClose: () -> Unit, onSelectShift: 
                                                             verticalAlignment = Alignment.CenterVertically,
                                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                         ) {
-                                                            Column(Modifier.weight(1f)) {
-                                                                Text(
-                                                                    callout.callTime?.let { "Chiamata $it" } ?: "Chiamata #${idx + 1}",
-                                                                    color = TextPrimary,
-                                                                    fontSize = 12.sp,
-                                                                    lineHeight = 16.sp,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                )
-                                                                if (callout.startTime != null && callout.endTime != null) {
-                                                                    Text(
-                                                                        "${callout.startTime} – ${callout.endTime}",
-                                                                        color = TextSecondary,
-                                                                        fontSize = 10.sp,
-                                                                        lineHeight = 14.sp,
-                                                                        style = TextStyle(fontFeatureSettings = "tnum"),
-                                                                        maxLines = 1,
-                                                                    )
-                                                                }
+                                                            val calloutTitle = when {
+                                                                callout.startTime != null && callout.endTime != null ->
+                                                                    "Intervento ${callout.startTime} – ${callout.endTime}"
+                                                                callout.callTime != null ->
+                                                                    "Chiamata ${callout.callTime}"
+                                                                else -> "Chiamata #${idx + 1}"
                                                             }
+                                                            Text(
+                                                                calloutTitle,
+                                                                color = TextPrimary,
+                                                                fontSize = 12.sp,
+                                                                lineHeight = 16.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f),
+                                                            )
                                                             if (callout.overtimeHours > 0f) {
                                                                 DetailPill(
                                                                     "+${formatOvertime(callout.overtimeHours)}",
@@ -884,7 +884,7 @@ internal fun NativeDayCard(date: LocalDate, onClose: () -> Unit, onSelectShift: 
                                                                 )
                                                             } else {
                                                                 DetailPill(
-                                                                    "0h · Nessuno straord.",
+                                                                    "0 h · Senza straord.",
                                                                     TextSecondary,
                                                                     ObsidianSurfaceContainer,
                                                                 )
@@ -920,9 +920,7 @@ internal fun NativeDayCard(date: LocalDate, onClose: () -> Unit, onSelectShift: 
                                 onFeedback(ActionFeedback(if (oncall) "Reperibilità rimossa" else "Reperibilità attivata", oncall))
                             }, width = 44.dp, height = 36.dp, glyphSize = 18.dp,
                                 tint = if (oncall) panelOncallInk else TextPrimary,
-                                background = if (oncall) panelOncallSurface else ObsidianSurfaceContainer,
-                                activeDot = callouts.isNotEmpty(),
-                                dotTint = panelOncallInk)
+                                background = if (oncall) panelOncallSurface else ObsidianSurfaceContainer)
                             PanelIcon("notebook", "Note ed etichette della giornata", { page = DayCardPage.Annotations }, width = 44.dp, height = 36.dp,
                                 glyphSize = 18.dp, tint = if (note.isNotBlank() || dayTags.isNotEmpty()) BrandInk else TextPrimary,
                                 background = ObsidianSurfaceContainer, activeDot = note.isNotBlank() || dayTags.isNotEmpty())
@@ -2061,14 +2059,9 @@ private fun ColumnScope.OnCallCalloutsContent(
     }
 
     // Form state synced whenever we switch between callouts or enter a new form session
-    var callTime by remember(editingId, inNewForm, formSessionKey) {
-        val initial = existingCallout?.callTime.orEmpty()
-        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
-    }
     var noOvertime by remember(editingId, inNewForm, formSessionKey) {
         mutableStateOf(existingCallout != null && existingCallout.overtimeHours <= 0f)
     }
-    val hasOvertime = !noOvertime
     var startTime by remember(editingId, inNewForm, formSessionKey) {
         val initial = existingCallout?.startTime.orEmpty()
         mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
@@ -2077,11 +2070,11 @@ private fun ColumnScope.OnCallCalloutsContent(
         val initial = existingCallout?.endTime.orEmpty()
         mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
-    var overtimeHours by remember(editingId, inNewForm, formSessionKey) {
-        mutableStateOf(existingCallout?.overtimeHours ?: 0f)
-    }
     var notes by remember(editingId, inNewForm, formSessionKey) {
         mutableStateOf(existingCallout?.notes.orEmpty())
+    }
+    var validationError by remember(editingId, inNewForm, formSessionKey) {
+        mutableStateOf<String?>(null)
     }
     var timePickerTarget by remember { mutableStateOf<String?>(null) }
 
@@ -2100,24 +2093,41 @@ private fun ColumnScope.OnCallCalloutsContent(
         }
         TextFieldValue(formatted, selection)
     }
-    val recalcFromRange: (String, String) -> Unit = { s, e ->
-        val normStart = normalizeSmartTime(s)
-        val normEnd = normalizeSmartTime(e)
-        if (normStart != null && normEnd != null) {
-            calculateCalloutDurationHours(normStart, normEnd)?.let { duration ->
-                overtimeHours = duration
+    val normalizedStart = normalizeSmartTime(startTime.text)
+    val normalizedEnd = normalizeSmartTime(endTime.text)
+    val hasStartInput = startTime.text.isNotBlank()
+    val hasEndInput = endTime.text.isNotBlank()
+    val calculatedDuration = if (normalizedStart != null && normalizedEnd != null) {
+        calculateCalloutDurationHours(normalizedStart, normalizedEnd)
+    } else null
+    val computedOvertime = calculatedDuration ?: 0f
+    val timeValidationHint = when {
+        !hasStartInput || !hasEndInput -> "Inserisci inizio e fine per calcolare gli straordinari"
+        normalizedStart == null || normalizedEnd == null -> "Formato orario non valido (usa HH:mm)"
+        normalizedStart == normalizedEnd -> "L'orario di fine deve essere diverso dall'inizio"
+        calculatedDuration == null -> "Intervento massimo 16 ore (anche oltre mezzanotte)"
+        else -> null
+    }
+    val legacyCalloutHint = if (
+        existingCallout != null &&
+        existingCallout.startTime == null &&
+        existingCallout.endTime == null &&
+        (existingCallout.callTime != null || existingCallout.overtimeHours > 0f)
+    ) {
+        buildString {
+            existingCallout.callTime?.let { append("Orario registrato: $it") }
+            if (existingCallout.overtimeHours > 0f) {
+                if (isNotEmpty()) append(" · ")
+                append("Straord. precedente: +${formatOvertime(existingCallout.overtimeHours)}")
             }
         }
-    }
-    val applyQuickStep: (Int) -> Unit = { stepMinutes ->
-        val nextHours = (overtimeHours + stepMinutes / 60f).coerceIn(0f, 16f)
-        overtimeHours = nextHours
-        val parsedStart = parseTime(startTime.text)
-        if (parsedStart != null) {
-            val mins = (nextHours * 60f).roundToInt().toLong()
-            val formattedEnd = parsedStart.plusMinutes(mins).format(timeFormatter)
-            endTime = TextFieldValue(formattedEnd, TextRange(formattedEnd.length))
-        }
+    } else null
+    val crossesMidnight = remember(normalizedStart, normalizedEnd) {
+        if (normalizedStart != null && normalizedEnd != null) {
+            val s = runCatching { LocalTime.parse(normalizedStart) }.getOrNull()
+            val e = runCatching { LocalTime.parse(normalizedEnd) }.getOrNull()
+            s != null && e != null && e.toSecondOfDay() < s.toSecondOfDay()
+        } else false
     }
 
     val handleHeaderBack: () -> Unit = {
@@ -2179,141 +2189,300 @@ private fun ColumnScope.OnCallCalloutsContent(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. Call time (optional)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(ObsidianSurfaceContainer)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(15.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            // 1. Intervention time range card (auto-calculates overtime)
+            AnimatedVisibility(
+                visible = !noOvertime,
+                enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = panelEasing)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Ora chiamata (opzionale)",
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (callTime.text.isNotBlank()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ObsidianSurfaceContainer)
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            "Pulisci",
-                            color = panelOncallInk,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .clickable { callTime = TextFieldValue("") }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasicTextField(
-                        value = callTime,
-                        onValueChange = { next ->
-                            callTime = applySmartInput(callTime, next)
-                        },
-                        singleLine = true,
-                        textStyle = TextStyle(
+                            "Orario intervento",
                             color = TextPrimary,
-                            fontSize = 17.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        cursorBrush = SolidColor(panelOncallInk),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp)
-                            .onFocusChanged { state ->
-                                if (!state.isFocused) {
-                                    normalizeSmartTime(callTime.text)?.let { normalized ->
-                                        callTime = TextFieldValue(normalized, TextRange(normalized.length))
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (startTime.text.isNotBlank() || endTime.text.isNotBlank()) {
+                            Text(
+                                text = "Azzera",
+                                color = ColorNegative,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        startTime = TextFieldValue("")
+                                        endTime = TextFieldValue("")
+                                        validationError = null
                                     }
-                                }
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        // Start time field
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Inizio", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianSurface)
+                                    .border(1.dp, ObsidianBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                    .padding(start = 10.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BasicTextField(
+                                    value = startTime,
+                                    onValueChange = { next ->
+                                        startTime = applySmartInput(startTime, next)
+                                        validationError = null
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = TextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Next,
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onNext = { focus.moveFocus(FocusDirection.Next) },
+                                    ),
+                                    cursorBrush = SolidColor(panelOvertimeInk),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 10.dp)
+                                        .onFocusChanged { state ->
+                                            if (!state.isFocused) {
+                                                normalizeSmartTime(startTime.text)?.let { normalized ->
+                                                    startTime = TextFieldValue(normalized, TextRange(normalized.length))
+                                                }
+                                            }
+                                        },
+                                    decorationBox = { field ->
+                                        Box(contentAlignment = Alignment.CenterStart) {
+                                            if (startTime.text.isBlank()) {
+                                                Text("HH:mm", color = TextSecondary, fontSize = 14.sp)
+                                            }
+                                            field()
+                                        }
+                                    },
+                                )
+                                PanelIcon(
+                                    name = "clock",
+                                    label = "Scegli ora inizio intervento",
+                                    onClick = { focus.clearFocus(); keyboard?.hide(); timePickerTarget = "start" },
+                                    width = 34.dp,
+                                    height = 34.dp,
+                                    glyphSize = 16.dp,
+                                    tint = panelOvertimeInk,
+                                    background = Color.Transparent,
+                                )
                             }
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ObsidianSurface)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        decorationBox = { field ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (callTime.text.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 15.sp)
-                                field()
+                        }
+
+                        Box(
+                            Modifier
+                                .height(44.dp)
+                                .padding(horizontal = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "→",
+                                color = TextSecondary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        // End time field
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Fine", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ObsidianSurface)
+                                    .border(1.dp, ObsidianBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                    .padding(start = 10.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BasicTextField(
+                                    value = endTime,
+                                    onValueChange = { next ->
+                                        endTime = applySmartInput(endTime, next)
+                                        validationError = null
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = TextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { focus.clearFocus(); keyboard?.hide() },
+                                    ),
+                                    cursorBrush = SolidColor(panelOvertimeInk),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 10.dp)
+                                        .onFocusChanged { state ->
+                                            if (!state.isFocused) {
+                                                normalizeSmartTime(endTime.text)?.let { normalized ->
+                                                    endTime = TextFieldValue(normalized, TextRange(normalized.length))
+                                                }
+                                            }
+                                        },
+                                    decorationBox = { field ->
+                                        Box(contentAlignment = Alignment.CenterStart) {
+                                            if (endTime.text.isBlank()) {
+                                                Text("HH:mm", color = TextSecondary, fontSize = 14.sp)
+                                            }
+                                            field()
+                                        }
+                                    },
+                                )
+                                PanelIcon(
+                                    name = "clock",
+                                    label = "Scegli ora fine intervento",
+                                    onClick = { focus.clearFocus(); keyboard?.hide(); timePickerTarget = "end" },
+                                    width = 34.dp,
+                                    height = 34.dp,
+                                    glyphSize = 16.dp,
+                                    tint = panelOvertimeInk,
+                                    background = Color.Transparent,
+                                )
                             }
-                        },
-                    )
-                    PanelIcon(
-                        name = "clock",
-                        label = "Scegli ora chiamata",
-                        onClick = { focus.clearFocus(); keyboard?.hide(); timePickerTarget = "call" },
-                        width = 42.dp,
-                        height = 42.dp,
-                        glyphSize = 18.dp,
-                        tint = panelOncallInk,
-                        background = ObsidianSurface,
-                    )
+                        }
+                    }
+
+                    // Live status pill
+                    if (computedOvertime > 0f) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(panelOvertimeSurface)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "+${formatOvertime(computedOvertime)} di straordinario",
+                                color = panelOvertimeInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (crossesMidnight) {
+                                Text(
+                                    text = "· passa la mezzanotte",
+                                    color = panelOvertimeInk.copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = timeValidationHint ?: "Inserisci inizio e fine per calcolare gli straordinari",
+                                color = if (hasStartInput && hasEndInput && timeValidationHint != null) panelDanger else TextSecondary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                            )
+                            if (legacyCalloutHint != null) {
+                                Text(
+                                    text = legacyCalloutHint,
+                                    color = panelOncallInk,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    lineHeight = 14.sp,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            // 2. Overtime (open by default on new callouts)
+            // 2. Accessible checkbox row for 0h callout without overtime
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(ObsidianSurfaceContainer)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(15.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Straordinario della chiamata", color = TextSecondary, fontSize = 11.sp)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(ObsidianSurface)
-                        .toggleable(
-                            value = noOvertime,
-                            role = Role.Checkbox,
-                        ) { nextNoOvertime ->
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (noOvertime) panelOncallSurface else ObsidianSurfaceContainer)
+                    .border(
+                        1.dp,
+                        if (noOvertime) panelOncallInk.copy(alpha = 0.45f) else ObsidianBorder,
+                        RoundedCornerShape(16.dp),
+                    )
+                    .toggleable(
+                        value = noOvertime,
+                        role = Role.Checkbox,
+                        onValueChange = { nextNoOvertime ->
                             noOvertime = nextNoOvertime
-                            if (nextNoOvertime) {
-                                overtimeHours = 0f
-                            } else {
-                                recalcFromRange(startTime.text, endTime.text)
-                            }
-                        }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                            validationError = null
+                        },
+                    )
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (noOvertime) ObsidianPrimary else Color.Transparent)
-                            .border(
-                                width = 1.5.dp,
-                                color = if (noOvertime) ObsidianPrimary else panelOncallInk.copy(alpha = 0.7f),
-                                shape = RoundedCornerShape(7.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (noOvertime) {
-                            SiteIcon("check", null, Modifier.size(13.dp), catalogInk(ObsidianPrimary))
-                        }
-                    }
+                    Checkbox(
+                        checked = noOvertime,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = ObsidianPrimary,
+                            checkmarkColor = catalogInk(ObsidianPrimary),
+                            uncheckedColor = panelOncallInk.copy(alpha = 0.7f),
+                        ),
+                    )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            "Nessuno straordinario (0 h)",
+                            "Chiamata senza straordinario (0 h)",
                             color = TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             lineHeight = 17.sp,
                         )
                         Text(
-                            "Segna solo la chiamata, senza aggiungere ore extra",
+                            "Segna solo la chiamata, senza intervento orario",
                             color = TextSecondary,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
@@ -2321,208 +2490,48 @@ private fun ColumnScope.OnCallCalloutsContent(
                     }
                 }
                 AnimatedVisibility(
-                    visible = !noOvertime,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = panelEasing)),
-                    exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+                    visible = noOvertime,
+                    enter = fadeIn(tween(150)) + expandVertically(tween(180, easing = panelEasing)),
+                    exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Inizio", color = TextSecondary, fontSize = 11.sp)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    BasicTextField(
-                                        value = startTime,
-                                        onValueChange = { next ->
-                                            val updated = applySmartInput(startTime, next)
-                                            startTime = updated
-                                            recalcFromRange(updated.text, endTime.text)
-                                        },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            color = TextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        cursorBrush = SolidColor(panelOvertimeInk),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 40.dp)
-                                            .onFocusChanged { state ->
-                                                if (!state.isFocused) {
-                                                    normalizeSmartTime(startTime.text)?.let { normalized ->
-                                                        startTime = TextFieldValue(normalized, TextRange(normalized.length))
-                                                        recalcFromRange(normalized, endTime.text)
-                                                    }
-                                                }
-                                            }
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(ObsidianSurface)
-                                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                                        decorationBox = { field ->
-                                            Box(contentAlignment = Alignment.CenterStart) {
-                                                if (startTime.text.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 13.sp)
-                                                field()
-                                            }
-                                        },
-                                    )
-                                    PanelIcon(
-                                        name = "clock",
-                                        label = "Scegli ora inizio intervento",
-                                        onClick = { focus.clearFocus(); keyboard?.hide(); timePickerTarget = "start" },
-                                        width = 36.dp,
-                                        height = 40.dp,
-                                        glyphSize = 16.dp,
-                                        tint = panelOvertimeInk,
-                                        background = ObsidianSurface,
-                                    )
-                                }
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Fine", color = TextSecondary, fontSize = 11.sp)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    BasicTextField(
-                                        value = endTime,
-                                        onValueChange = { next ->
-                                            val updated = applySmartInput(endTime, next)
-                                            endTime = updated
-                                            recalcFromRange(startTime.text, updated.text)
-                                        },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            color = TextPrimary,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        cursorBrush = SolidColor(panelOvertimeInk),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 40.dp)
-                                            .onFocusChanged { state ->
-                                                if (!state.isFocused) {
-                                                    normalizeSmartTime(endTime.text)?.let { normalized ->
-                                                        endTime = TextFieldValue(normalized, TextRange(normalized.length))
-                                                        recalcFromRange(startTime.text, normalized)
-                                                    }
-                                                }
-                                            }
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(ObsidianSurface)
-                                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                                        decorationBox = { field ->
-                                            Box(contentAlignment = Alignment.CenterStart) {
-                                                if (endTime.text.isBlank()) Text("HH:mm", color = TextSecondary, fontSize = 13.sp)
-                                                field()
-                                            }
-                                        },
-                                    )
-                                    PanelIcon(
-                                        name = "clock",
-                                        label = "Scegli ora fine intervento",
-                                        onClick = { focus.clearFocus(); keyboard?.hide(); timePickerTarget = "end" },
-                                        width = 36.dp,
-                                        height = 40.dp,
-                                        glyphSize = 16.dp,
-                                        tint = panelOvertimeInk,
-                                        background = ObsidianSurface,
-                                    )
-                                }
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (overtimeHours > 0f) "+${formatOvertime(overtimeHours)} · Straordinario reperibilità"
-                                else "Imposta orario o tocca una durata",
-                                color = if (overtimeHours > 0f) panelOvertimeInk else TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "Azzera",
-                                color = ColorNegative,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = overtimeHours > 0f || startTime.text.isNotBlank() || endTime.text.isNotBlank()) {
-                                        overtimeHours = 0f
-                                        startTime = TextFieldValue("")
-                                        endTime = TextFieldValue("")
-                                    }
-                                    .padding(horizontal = 7.dp, vertical = 5.dp)
-                                    .graphicsLayer { alpha = if (overtimeHours > 0f || startTime.text.isNotBlank() || endTime.text.isNotBlank()) 1f else 0.45f },
-                            )
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            val steps = listOf(-30 to "−30m", -15 to "−15m", 15 to "+15m", 30 to "+30m", 60 to "+1h", 120 to "+2h")
-                            steps.forEach { (stepMinutes, label) ->
-                                val chipEnabled = if (stepMinutes < 0) overtimeHours > 0f else overtimeHours < 16f
-                                val chipFill = lerp(ObsidianSurface, panelOvertimeSurface, if (TurniThemeState.dark) 0.55f else 0.45f)
-                                val chipInk = readableInk(chipFill, panelOvertimeInk)
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(chipFill)
-                                        .bouncyClickable(enabled = chipEnabled) { applyQuickStep(stepMinutes) }
-                                        .padding(horizontal = 2.dp)
-                                        .graphicsLayer { alpha = if (chipEnabled) 1f else 0.45f },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = chipInk,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        text = "Verrà registrata 1 chiamata con 0 ore di straordinario",
+                        color = panelOncallInk,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(start = 28.dp, end = 6.dp, bottom = 2.dp),
+                    )
                 }
             }
 
-            // 3. Callout note (optional)
+            // 3. Compact optional note card
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(ObsidianSurfaceContainer)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(15.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Nota chiamata (opzionale)", color = TextSecondary, fontSize = 11.sp)
+                Text("Nota (opzionale)", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 BasicTextField(
                     value = notes,
                     onValueChange = { notes = it.take(300) },
+                    maxLines = 2,
                     textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp, lineHeight = 18.sp),
                     cursorBrush = SolidColor(ObsidianPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 66.dp, max = 110.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .heightIn(min = 48.dp, max = 72.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .background(ObsidianSurface)
-                        .padding(9.dp),
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     decorationBox = { field ->
                         if (notes.isBlank()) {
                             Text(
-                                "Es. Guasto linea, risolto telefonicamente…",
+                                "Es. guasto quadro, intervento remoto",
                                 color = TextSecondary,
                                 fontSize = 12.5.sp,
                                 lineHeight = 17.sp,
@@ -2530,6 +2539,21 @@ private fun ColumnScope.OnCallCalloutsContent(
                         }
                         field()
                     },
+                )
+            }
+
+            AnimatedVisibility(
+                visible = validationError != null,
+                enter = fadeIn(tween(150)) + expandVertically(tween(160)),
+                exit = fadeOut(tween(100)) + shrinkVertically(tween(120)),
+            ) {
+                Text(
+                    text = validationError.orEmpty(),
+                    color = panelDanger,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
         }
@@ -2563,58 +2587,57 @@ private fun ColumnScope.OnCallCalloutsContent(
                 modifier = Modifier.weight(1f),
                 height = 44.dp,
             ) {
-                val rawCall = callTime.text.trim()
-                val rawStart = startTime.text.trim()
-                val rawEnd = endTime.text.trim()
-                val formattedCall = if (rawCall.isNotEmpty()) {
-                    normalizeSmartTime(rawCall) ?: run {
-                        onFeedback(ActionFeedback("Controlla l’ora della chiamata (HH:mm)", true))
-                        return@PanelButton
-                    }
-                } else null
-                val formattedStart = if (hasOvertime && rawStart.isNotEmpty()) {
-                    normalizeSmartTime(rawStart) ?: run {
-                        onFeedback(ActionFeedback("Controlla l’ora di inizio intervento (HH:mm)", true))
-                        return@PanelButton
-                    }
-                } else null
-                val formattedEnd = if (hasOvertime && rawEnd.isNotEmpty()) {
-                    normalizeSmartTime(rawEnd) ?: run {
-                        onFeedback(ActionFeedback("Controlla l’ora di fine intervento (HH:mm)", true))
-                        return@PanelButton
-                    }
-                } else null
-                if (formattedCall != null) {
-                    callTime = TextFieldValue(formattedCall, TextRange(formattedCall.length))
-                }
-                if (formattedStart != null) {
-                    startTime = TextFieldValue(formattedStart, TextRange(formattedStart.length))
-                }
-                if (formattedEnd != null) {
-                    endTime = TextFieldValue(formattedEnd, TextRange(formattedEnd.length))
-                }
-                val finalHours = if (hasOvertime) {
-                    if (formattedStart != null && formattedEnd != null) {
-                        val calculated = calculateCalloutDurationHours(formattedStart, formattedEnd)
-                        if (calculated == null) {
-                            onFeedback(ActionFeedback("Controlla l’intervallo orario (durata tra 1 min e 16 ore)", true))
-                            return@PanelButton
-                        }
-                        calculated
-                    } else overtimeHours
-                } else 0f
-                if (hasOvertime && finalHours <= 0f) {
-                    onFeedback(ActionFeedback("Imposta le ore di straordinario oppure spunta Nessuno straordinario (0 h)", true))
+                val trimmedNote = notes.trim().take(300)
+                if (noOvertime) {
+                    validationError = null
+                    focus.clearFocus(); keyboard?.hide()
+                    val saved = OnCallCallout(
+                        id = existingCallout?.id ?: java.util.UUID.randomUUID().toString(),
+                        callTime = existingCallout?.callTime,
+                        startTime = null,
+                        endTime = null,
+                        overtimeHours = 0f,
+                        notes = trimmedNote,
+                    )
+                    ShiftRepository.saveOnCallCallout(date, saved)
+                    onFeedback(ActionFeedback("Chiamata salvata", false))
+                    onBack()
                     return@PanelButton
                 }
+                val rawStart = startTime.text.trim()
+                val rawEnd = endTime.text.trim()
+                val formattedStart = normalizeSmartTime(rawStart)
+                val formattedEnd = normalizeSmartTime(rawEnd)
+                val calculated = if (formattedStart != null && formattedEnd != null) {
+                    calculateCalloutDurationHours(formattedStart, formattedEnd)
+                } else null
+                if (rawStart.isEmpty() || rawEnd.isEmpty()) {
+                    validationError = "Inserisci inizio e fine oppure spunta «Senza straordinario»"
+                    return@PanelButton
+                }
+                if (formattedStart == null || formattedEnd == null) {
+                    validationError = "Inserisci orari validi nel formato HH:mm"
+                    return@PanelButton
+                }
+                if (formattedStart == formattedEnd) {
+                    validationError = "L'orario di fine deve essere diverso dall'inizio"
+                    return@PanelButton
+                }
+                if (calculated == null || calculated <= 0f) {
+                    validationError = "La durata deve essere tra 1 min e 16 ore"
+                    return@PanelButton
+                }
+                startTime = TextFieldValue(formattedStart, TextRange(formattedStart.length))
+                endTime = TextFieldValue(formattedEnd, TextRange(formattedEnd.length))
+                validationError = null
                 focus.clearFocus(); keyboard?.hide()
                 val saved = OnCallCallout(
                     id = existingCallout?.id ?: java.util.UUID.randomUUID().toString(),
-                    callTime = formattedCall,
+                    callTime = existingCallout?.callTime,
                     startTime = formattedStart,
                     endTime = formattedEnd,
-                    overtimeHours = finalHours,
-                    notes = notes.trim().take(300),
+                    overtimeHours = calculated,
+                    notes = trimmedNote,
                 )
                 ShiftRepository.saveOnCallCallout(date, saved)
                 onFeedback(ActionFeedback("Chiamata salvata", false))
@@ -2622,15 +2645,12 @@ private fun ColumnScope.OnCallCalloutsContent(
             }
         }
         timePickerTarget?.let { target ->
-            val title = when (target) {
-                "call" -> "Ora chiamata"
-                "start" -> "Inizio intervento"
-                else -> "Fine intervento"
-            }
+            val title = if (target == "start") "Inizio intervento" else "Fine intervento"
             val initial = when (target) {
-                "call" -> parseTime(callTime.text)?.format(timeFormatter) ?: "09:00"
-                "start" -> parseTime(startTime.text)?.format(timeFormatter) ?: parseTime(callTime.text)?.format(timeFormatter) ?: "09:00"
-                else -> parseTime(endTime.text)?.format(timeFormatter) ?: parseTime(startTime.text)?.plusHours(1)?.format(timeFormatter) ?: "10:00"
+                "start" -> parseTime(startTime.text)?.format(timeFormatter) ?: "09:00"
+                else -> parseTime(endTime.text)?.format(timeFormatter)
+                    ?: parseTime(startTime.text)?.plusHours(1)?.format(timeFormatter)
+                    ?: "10:00"
             }
             TurniTimePickerDialog(
                 title = title,
@@ -2638,16 +2658,11 @@ private fun ColumnScope.OnCallCalloutsContent(
                 onDismiss = { timePickerTarget = null },
                 onConfirm = { chosen ->
                     timePickerTarget = null
-                    when (target) {
-                        "call" -> callTime = TextFieldValue(chosen, TextRange(chosen.length))
-                        "start" -> {
-                            startTime = TextFieldValue(chosen, TextRange(chosen.length))
-                            recalcFromRange(chosen, endTime.text)
-                        }
-                        else -> {
-                            endTime = TextFieldValue(chosen, TextRange(chosen.length))
-                            recalcFromRange(startTime.text, chosen)
-                        }
+                    validationError = null
+                    if (target == "start") {
+                        startTime = TextFieldValue(chosen, TextRange(chosen.length))
+                    } else {
+                        endTime = TextFieldValue(chosen, TextRange(chosen.length))
                     }
                 },
             )
@@ -2670,6 +2685,13 @@ private fun ColumnScope.OnCallCalloutsContent(
                 )
             } else {
                 callouts.forEachIndexed { idx, callout ->
+                    val calloutTitle = when {
+                        callout.startTime != null && callout.endTime != null ->
+                            "Intervento ${callout.startTime} – ${callout.endTime}"
+                        callout.callTime != null ->
+                            "Chiamata ${callout.callTime}"
+                        else -> "Chiamata #${idx + 1}"
+                    }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -2685,21 +2707,14 @@ private fun ColumnScope.OnCallCalloutsContent(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                callout.callTime?.let { "Chiamata $it" } ?: "Chiamata #${idx + 1}",
+                                calloutTitle,
                                 color = TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (callout.startTime != null && callout.endTime != null) {
-                                Text(
-                                    "${callout.startTime} – ${callout.endTime}",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                )
-                            }
                             if (callout.notes.isNotBlank()) {
                                 Text(
                                     callout.notes,
@@ -2717,7 +2732,7 @@ private fun ColumnScope.OnCallCalloutsContent(
                                 panelOvertimeSurface,
                             )
                         } else {
-                            DetailPill("0h", TextSecondary, ObsidianSurface)
+                            DetailPill("0 h · Senza straord.", TextSecondary, ObsidianSurface)
                         }
                         PanelIcon(
                             name = "trash",

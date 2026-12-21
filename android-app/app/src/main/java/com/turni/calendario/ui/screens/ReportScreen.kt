@@ -25,9 +25,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -291,6 +290,9 @@ fun ReportScreen(
                 metrics = metrics,
                 periodDays = periodDays,
                 animation = progress,
+                active = active,
+                ready = computedStats != null,
+                periodKey = periodKey,
                 onCallCallouts = stats.countOnCallCallouts,
                 onCallOvertime = stats.onCallOvertimeHours
             )
@@ -525,6 +527,9 @@ private fun ReportHero(
     metrics: List<ShiftMetric>,
     periodDays: Int,
     animation: ReportProgress,
+    active: Boolean = true,
+    ready: Boolean = true,
+    periodKey: String = "",
     onCallCallouts: Int = 0,
     onCallOvertime: Float = 0f
 ) {
@@ -536,7 +541,8 @@ private fun ReportHero(
     val fill = Color(palette.surface)
     val titleInk = TextPrimary
     val mutedInk = TextSecondary
-    val trackColor = ObsidianBorderSubtle.copy(alpha = 0.45f)
+    val trackFillColor = ObsidianSurfaceContainer.copy(alpha = if (dark) 0.56f else 0.72f)
+    val trackBorderColor = ObsidianBorderSubtle.copy(alpha = 0.42f)
     val hairlineColor = Color(palette.outline).copy(alpha = 0.34f)
     val otherColor = remember(palette, dark) {
         lerp(Color(palette.surfaceHighest), Color(palette.outline), if (dark) 0.48f else 0.42f)
@@ -552,10 +558,12 @@ private fun ReportHero(
         slices.sumOf { it.count }.coerceAtLeast(1)
     }
     var focusedSliceId by remember(slices) { mutableStateOf<String?>(null) }
-    val focusedIdState = rememberUpdatedState(focusedSliceId)
-    val segmentAlphas: List<State<Float>> = slices.map { slice ->
+    val selectedSliceIndex = remember(slices, focusedSliceId) {
+        focusedSliceId?.let { id -> slices.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+    }
+    val segmentAlphas: List<State<Float>> = slices.mapIndexed { index, slice ->
         key(slice.id) {
-            val target = if (focusedSliceId == null || focusedSliceId == slice.id) 1f else 0.28f
+            val target = if (selectedSliceIndex == null || selectedSliceIndex == index) 1f else 0.30f
             animateFloatAsState(
                 targetValue = target,
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
@@ -563,41 +571,62 @@ private fun ReportHero(
             )
         }
     }
-    val ring = remember { PathParser().parsePathString("M38.7048 0 A100 100 0 0 0 190 117.4616").toPath() }
-    val leading = remember { PathParser().parsePathString("M56.7053 -29.8082 A100 100 0 0 0 38.7048 0").toPath() }
-    val trailing = remember { PathParser().parsePathString("M190 117.4616 A100 100 0 0 0 214.4167 92.6347").toPath() }
-    val ringMeasure = remember(ring) { PathMeasure().apply { setPath(ring, false) } }
-    val leadingMeasure = remember(leading) { PathMeasure().apply { setPath(leading, false) } }
-    val trailingMeasure = remember(trailing) { PathMeasure().apply { setPath(trailing, false) } }
-    val measures = remember(leadingMeasure, ringMeasure, trailingMeasure) {
-        listOf(leadingMeasure, ringMeasure, trailingMeasure)
-    }
-    val fullLength = leadingMeasure.length + ringMeasure.length + trailingMeasure.length
-    val boundaries = remember(slices, leadingMeasure, ringMeasure, trailingMeasure) {
-        reportRingBoundaries(slices.map { it.count }, leadingMeasure.length, ringMeasure.length, trailingMeasure.length)
-    }
-    val sectors = remember(boundaries, measures) {
-        boundaries.mapIndexed { index, boundary ->
-            val span = boundary.endDistance - boundary.startDistance
-            val seam = minOf(2.4f, span * 0.12f)
-            val segStart = boundary.startDistance + if (index == 0) 0f else seam * 0.5f
-            val segEnd = boundary.endDistance - if (index == boundaries.lastIndex) 0f else seam * 0.5f
-            val path = Path()
-            var offset = 0f
-            for (piece in measures) {
-                val from = maxOf(0f, segStart - offset)
-                val to = minOf(piece.length, segEnd - offset)
-                if (to > from) piece.getSegment(from, to, path, true)
-                offset += piece.length
-            }
-            Triple(segStart, segEnd, path)
+    val segmentLifts: List<State<Float>> = slices.mapIndexed { index, slice ->
+        key(slice.id) {
+            val target = if (selectedSliceIndex == index) 3.5f else 0f
+            animateFloatAsState(
+                targetValue = target,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                label = "reportSliceLift"
+            )
         }
     }
-    val segmentBuffer = remember { Path() }
-    val trackStroke = remember { Stroke(width = 20f) }
-    val activeStroke = remember { Stroke(width = 23f) }
-    val hairlineBaseStroke = remember { Stroke(width = 21.6f) }
-    val hairlineActiveStroke = remember { Stroke(width = 24.6f) }
+
+    // Normalized 190 x 190 corner-arc geometry centered at (132, 36), mid-radius 100.
+    // Top border (y = 0) -> 201.10 deg; right border (x = 190) -> 54.55 deg.
+    // Sweeps CCW in screen coords (decreasing angle) with 20 deg bleed on each side.
+    val arcCx = 132f
+    val arcCy = 36f
+    val arcInnerR = 89f
+    val arcOuterR = 111f
+    val arcMidR = 100f
+    val leadingDeg = 20f
+    val visibleDeg = 146.55f
+    val trailingDeg = 20f
+    val arcStartAngle = 201.10f + leadingDeg // 221.10 deg
+    val totalArcDeg = leadingDeg + visibleDeg + trailingDeg // 186.55 deg
+
+    val boundaries = remember(slices) {
+        reportRingBoundaries(slices.map { it.count }, leadingDeg, visibleDeg, trailingDeg)
+    }
+    val arcRevealAnim = remember(periodKey, slices, active) {
+        Animatable(if (active) 0f else 1f)
+    }
+    LaunchedEffect(arcRevealAnim, active, ready) {
+        if (active && ready) {
+            arcRevealAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 105f)
+            )
+        }
+    }
+
+    val trackPath = remember {
+        Path().also {
+            buildRoundedAnnularSectorPath(
+                path = it,
+                cx = arcCx,
+                cy = arcCy,
+                innerR = arcInnerR - 2.5f,
+                outerR = arcOuterR + 2.5f,
+                startDeg = arcStartAngle,
+                endDeg = arcStartAngle - totalArcDeg,
+                baseCornerR = 0f
+            )
+        }
+    }
+    val pillPathBuffer = remember { Path() }
+
     val selectedOtherSlice = remember(slices, focusedSliceId) {
         slices.firstOrNull { it.isOther && it.id == focusedSliceId }
     }
@@ -606,6 +635,26 @@ private fun ReportHero(
     val compactHero = screenWidthDp < 400
     val arcScale = if (compactHero) 0.84f else 0.94f
     val kpiEndClearance = if (compactHero) 128.dp else 156.dp
+    val specularAlpha = if (dark) 0.16f else 0.0f
+    val sheenMix = if (dark) 0.10f else 0.14f
+    val pillBrushes = remember(pigments, boundaries, sheenMix) {
+        val degToRad = (PI / 180.0).toFloat()
+        boundaries.mapIndexed { index, boundary ->
+            val midDist = (boundary.startDistance + boundary.endDistance) * 0.5f
+            val midAngleRad = (arcStartAngle - midDist) * degToRad
+            val cosM = cos(midAngleRad)
+            val sinM = sin(midAngleRad)
+            val baseColor = pigments[index]
+            val highlightColor = lerp(baseColor, Color.White, sheenMix)
+            Brush.linearGradient(
+                colors = listOf(highlightColor, baseColor),
+                start = Offset(arcCx + arcOuterR * cosM, arcCy + arcOuterR * sinM),
+                end = Offset(arcCx + arcInnerR * cosM, arcCy + arcInnerR * sinM)
+            )
+        }
+    }
+    val specularStroke = remember(arcScale, density.density) { Stroke(width = 1f / arcScale) }
+    val trackStroke = remember(arcScale) { Stroke(width = 0.85f / arcScale) }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -622,45 +671,90 @@ private fun ReportHero(
             }
     ) {
         Box(Modifier.clip(RoundedCornerShape(24.dp))) {
-            // 1. Curva progressiva ad arco dal bordo superiore al bordo destro
+            // 1. Sculpted rounded-capsule annular sectors sweeping from top to right edge
             Canvas(Modifier.matchParentSize()) {
-                val head = fullLength * animation.value.coerceIn(0f, 1f)
+                val reveal = arcRevealAnim.value
+                val revealClamped = reveal.coerceIn(0f, 1.08f)
+                val headDeg = totalArcDeg * reveal.coerceIn(0f, 1f)
                 val scalePx = density.density * arcScale
-                val focusedId = focusedIdState.value
+                val sliceCount = boundaries.size
+                val degToRad = (PI / 180.0).toFloat()
+
                 translate(left = size.width - 190f * scalePx) {
                     scale(scalePx, scalePx, pivot = Offset.Zero) {
-                        drawPath(leading, trackColor, style = trackStroke)
-                        drawPath(ring, trackColor, style = trackStroke)
-                        drawPath(trailing, trackColor, style = trackStroke)
-                        for (index in sectors.indices) {
-                            val (segStart, segEnd, completePath) = sectors[index]
-                            if (head <= segStart) break
-                            val visiblePath = if (head >= segEnd) completePath else {
-                                segmentBuffer.reset()
-                                var offset = 0f
-                                for (piece in measures) {
-                                    val from = maxOf(0f, segStart - offset)
-                                    val to = minOf(piece.length, head - offset)
-                                    if (to > from) piece.getSegment(from, to, segmentBuffer, true)
-                                    offset += piece.length
+                        // Recessed curved track channel behind pills
+                        drawPath(path = trackPath, color = trackFillColor)
+                        drawPath(path = trackPath, color = trackBorderColor, style = trackStroke)
+
+                        for (index in 0 until sliceCount) {
+                            val boundary = boundaries[index]
+                            val segSpan = boundary.endDistance - boundary.startDistance
+                            if (segSpan <= 0.1f) continue
+
+                            // Breathable gap (~3.2 deg total) between adjacent internal pills
+                            val maxGap = (segSpan * 0.35f).coerceAtLeast(0f)
+                            val gapHalf = minOf(1.6f, maxGap * 0.5f)
+                            val segStartDist = boundary.startDistance + if (index == 0) 0f else gapHalf
+                            val segEndDist = boundary.endDistance - if (index == sliceCount - 1) 0f else gapHalf
+                            if (segEndDist <= segStartDist + 0.25f) continue
+
+                            // Staggered radial bloom pop + progressive sweep extension
+                            val staggerStart = (index * 0.065f).coerceAtMost(0.45f)
+                            val localT = ((revealClamped - staggerStart) / (1f - staggerStart)).coerceIn(0f, 1f)
+                            if (headDeg <= segStartDist && localT <= 0f) break
+                            val bloomScale = when {
+                                localT <= 0f -> 0.84f
+                                localT < 0.72f -> {
+                                    val p = localT / 0.72f
+                                    val eased = 1f - (1f - p) * (1f - p)
+                                    0.84f + (1.035f - 0.84f) * eased
                                 }
-                                segmentBuffer
+                                else -> {
+                                    val p = ((localT - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                                    1.035f + (1.0f - 1.035f) * p
+                                }
                             }
+                            val effectiveEndDist = minOf(segEndDist, maxOf(segStartDist, headDeg))
+                            if (effectiveEndDist <= segStartDist + 0.2f) continue
+
+                            val segStartDeg = arcStartAngle - segStartDist
+                            val segEndDeg = arcStartAngle - effectiveEndDist
+                            val lift = segmentLifts[index].value
+                            val baseHalfThick = ((arcOuterR - arcInnerR) * 0.5f) * bloomScale
+                            val innerR = (arcMidR - baseHalfThick).coerceAtLeast(arcInnerR - 6f)
+                            val outerR = arcMidR + baseHalfThick + lift
+
+                            val innerArcLen = innerR * (segStartDeg - segEndDeg) * degToRad
+                            val cornerR = minOf(5.2f, (outerR - innerR) * 0.46f, innerArcLen * 0.33f)
+
+                            buildRoundedAnnularSectorPath(
+                                path = pillPathBuffer,
+                                cx = arcCx,
+                                cy = arcCy,
+                                innerR = innerR,
+                                outerR = outerR,
+                                startDeg = segStartDeg,
+                                endDeg = segEndDeg,
+                                baseCornerR = cornerR
+                            )
+
                             val baseColor = pigments[index]
-                            val segAlpha = segmentAlphas[index].value
-                            val isFocused = focusedId != null && focusedId == slices[index].id
-                            if (contrastRatio(fill, baseColor) < 1.35f) {
+                            val segAlpha = segmentAlphas[index].value * localT.coerceIn(0f, 1f)
+                            drawPath(path = pillPathBuffer, brush = pillBrushes[index], alpha = segAlpha)
+
+                            if (!dark || contrastRatio(fill, baseColor) < 1.35f) {
                                 drawPath(
-                                    path = visiblePath,
+                                    path = pillPathBuffer,
                                     color = hairlineColor.copy(alpha = hairlineColor.alpha * segAlpha),
-                                    style = if (isFocused) hairlineActiveStroke else hairlineBaseStroke
+                                    style = specularStroke
+                                )
+                            } else {
+                                drawPath(
+                                    path = pillPathBuffer,
+                                    color = Color.White.copy(alpha = specularAlpha * segAlpha),
+                                    style = specularStroke
                                 )
                             }
-                            drawPath(
-                                path = visiblePath,
-                                color = baseColor.copy(alpha = segAlpha),
-                                style = if (isFocused) activeStroke else trackStroke
-                            )
                         }
                     }
                 }
@@ -677,10 +771,7 @@ private fun ReportHero(
                         .padding(end = kpiEndClearance),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = "Resoconto totale",
                             fontSize = 12.sp,
@@ -688,14 +779,19 @@ private fun ReportHero(
                             color = mutedInk,
                             maxLines = 1
                         )
-                        Text(
-                            text = "· Tutti i lavori",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = mutedInk,
-                            maxLines = 1,
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianSurfaceContainer
+                        ) {
+                            Text(
+                                text = "Tutti i lavori",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = mutedInk,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -909,6 +1005,87 @@ private fun ReportHero(
             }
         }
     }
+}
+
+private fun buildRoundedAnnularSectorPath(
+    path: Path,
+    cx: Float,
+    cy: Float,
+    innerR: Float,
+    outerR: Float,
+    startDeg: Float,
+    endDeg: Float,
+    baseCornerR: Float
+) {
+    path.reset()
+    val sweepDeg = startDeg - endDeg
+    if (sweepDeg <= 0.05f || outerR <= innerR + 0.05f) return
+
+    val degToRad = (PI / 180.0).toFloat()
+    val radToDeg = (180.0 / PI).toFloat()
+    val outerRect = Rect(cx - outerR, cy - outerR, cx + outerR, cy + outerR)
+    val innerRect = Rect(cx - innerR, cy - innerR, cx + innerR, cy + innerR)
+
+    if (baseCornerR <= 0.05f) {
+        val sr = startDeg * degToRad
+        val er = endDeg * degToRad
+        path.moveTo(cx + outerR * cos(sr), cy + outerR * sin(sr))
+        path.arcTo(outerRect, startDeg, -sweepDeg, false)
+        path.lineTo(cx + innerR * cos(er), cy + innerR * sin(er))
+        path.arcTo(innerRect, endDeg, sweepDeg, false)
+        path.close()
+        return
+    }
+
+    val halfThick = (outerR - innerR) * 0.46f
+    val maxCornerDeg = sweepDeg * 0.45f
+    val rawR = minOf(baseCornerR, halfThick)
+    val rawOuterOff = (rawR / outerR) * radToDeg
+    val rawInnerOff = (rawR / innerR) * radToDeg
+    val scaleFactor = minOf(1f, maxCornerDeg / maxOf(rawOuterOff, rawInnerOff, 0.001f))
+    val rOff = rawR * scaleFactor
+    val oOff = rawOuterOff * scaleFactor
+    val iOff = rawInnerOff * scaleFactor
+
+    val outerStartTrim = startDeg - oOff
+    val innerEndTrim = endDeg + iOff
+
+    val osRad = outerStartTrim * degToRad
+    val sRad = startDeg * degToRad
+    val eRad = endDeg * degToRad
+    val ieRad = innerEndTrim * degToRad
+
+    // 1. Start on outer arc after top-start corner
+    path.moveTo(cx + outerR * cos(osRad), cy + outerR * sin(osRad))
+    // 2. Outer arc sweeping CCW (negative angle delta)
+    path.arcTo(outerRect, outerStartTrim, -(sweepDeg - 2f * oOff).coerceAtLeast(0f), false)
+    // 3. Rounded corner: outer-end -> end radial edge
+    path.quadraticTo(
+        cx + outerR * cos(eRad), cy + outerR * sin(eRad),
+        cx + (outerR - rOff) * cos(eRad), cy + (outerR - rOff) * sin(eRad)
+    )
+    // 4. End radial edge toward inner arc
+    path.lineTo(cx + (innerR + rOff) * cos(eRad), cy + (innerR + rOff) * sin(eRad))
+    // 5. Rounded corner: end radial edge -> inner arc
+    path.quadraticTo(
+        cx + innerR * cos(eRad), cy + innerR * sin(eRad),
+        cx + innerR * cos(ieRad), cy + innerR * sin(ieRad)
+    )
+    // 6. Inner arc sweeping CW (positive angle delta)
+    path.arcTo(innerRect, innerEndTrim, (sweepDeg - 2f * iOff).coerceAtLeast(0f), false)
+    // 7. Rounded corner: inner-start -> start radial edge
+    path.quadraticTo(
+        cx + innerR * cos(sRad), cy + innerR * sin(sRad),
+        cx + (innerR + rOff) * cos(sRad), cy + (innerR + rOff) * sin(sRad)
+    )
+    // 8. Start radial edge toward outer arc
+    path.lineTo(cx + (outerR - rOff) * cos(sRad), cy + (outerR - rOff) * sin(sRad))
+    // 9. Rounded corner: start radial edge -> outer arc start
+    path.quadraticTo(
+        cx + outerR * cos(sRad), cy + outerR * sin(sRad),
+        cx + outerR * cos(osRad), cy + outerR * sin(osRad)
+    )
+    path.close()
 }
 
 @Composable

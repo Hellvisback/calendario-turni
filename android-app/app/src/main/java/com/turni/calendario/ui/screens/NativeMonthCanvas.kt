@@ -814,11 +814,15 @@ internal fun NativeMonthGrid(month:YearMonth,selection:LocalDate?,editing:Boolea
                     }
                     val scale=bellSize/24f
                     drawContext.canvas.save();drawContext.canvas.translate(bx-bellSize/2,by-bellSize/2);drawContext.canvas.scale(scale,scale)
-                    if(hasCallouts){
-                        val calloutBellFill=if(today&&dark)brandInk else brand
-                        drawPath(bellFill,calloutBellFill.copy(alpha=bellAlpha))
+                    val bellStrokeColor=if(hasCallouts&&item.onCallOvertimeHours>0f){
+                        Color(palette.overtime.ink).copy(alpha=bellAlpha)
+                    }else{
+                        color
                     }
-                    drawPath(bellOutline,color,style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round));drawContext.canvas.restore()
+                    if(hasCallouts){
+                        drawPath(bellFill,bellStrokeColor)
+                    }
+                    drawPath(bellOutline,bellStrokeColor,style=Stroke(1.7f,cap=StrokeCap.Round,join=StrokeJoin.Round));drawContext.canvas.restore()
                 }
                 val noteChanged=previousNotes.contains(date)!=hasAnnotation
                 val noteAlpha=if(noteChanged){if(hasAnnotation)noteProgress.value else 1f-noteProgress.value}else if(hasAnnotation)1f else 0f
